@@ -8,7 +8,7 @@ import java.util.*;
 
 /** UltiMed v2.1, NeMo TDT. All access, including close(), is on the inference thread. */
 final class Engine implements AutoCloseable {
-  static final int RATE = 16000, LIMIT = 30 * RATE;
+  static final int RATE = 16000;
   static final String[] FILES = {
     "nemo128.onnx", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "vocab.txt"
   };
@@ -76,8 +76,16 @@ final class Engine implements AutoCloseable {
   }
 
   String transcribe(short[] pcm, int n) throws OrtException {
-    if (n < 0 || n > LIMIT || n > pcm.length)
-      throw new IllegalArgumentException("Durée hors limites");
+    return transcribe(pcm, n, 0, n);
+  }
+
+  String transcribe(Segments.Part part) throws OrtException {
+    return transcribe(part.audio, part.audio.length, part.from, part.to);
+  }
+
+  private String transcribe(short[] pcm, int n, int from, int to) throws OrtException {
+    if (from < 0 || from > to || to > n || n > Segments.WINDOW || n > pcm.length)
+      throw new IllegalArgumentException("Fenêtre audio invalide");
     if (!audible(pcm, n)) return "";
     float[] wave = new float[n];
     for (int i = 0; i < n; i++) wave[i] = pcm[i] / 32768f;
@@ -95,7 +103,12 @@ final class Engine implements AutoCloseable {
           OnnxTensor enc = get(e, "outputs");
           int stride = (int) enc.getInfo().getShape()[2];
           int frames = (int) get(e, "encoded_lengths").getLongBuffer().get(0);
-          return decode(enc.getFloatBuffer(), stride, Math.min(stride, frames));
+          return decode(
+              enc.getFloatBuffer(),
+              stride,
+              Math.min(stride, frames),
+              from,
+              to == n ? Integer.MAX_VALUE : to);
         }
       }
     } finally {
@@ -109,10 +122,11 @@ final class Engine implements AutoCloseable {
     return idx;
   }
 
-  private String decode(FloatBuffer encoded, int stride, int frames) throws OrtException {
+  private String decode(FloatBuffer encoded, int stride, int frames, int from, int to)
+      throws OrtException {
     float[] frame = new float[WIDTH], h = new float[STATE], c = new float[STATE];
     int prev = BLANK, repeats = 0;
-    StringBuilder text = new StringBuilder();
+    Words text = new Words(from, to);
     long[] shape = {2, 1, 640};
     Map<String, OnnxTensor> feed = new HashMap<>();
     try (OnnxTensor one = OnnxTensor.createTensor(env, new int[] {1})) {
@@ -139,7 +153,7 @@ final class Engine implements AutoCloseable {
               get(r, "output_states_2").getFloatBuffer().get(c);
               String piece = tokens[token];
               if (!piece.startsWith("<|") && !piece.equals("<unk>") && !piece.equals("<pad>"))
-                text.append(piece);
+                text.add(piece, t);
             }
             if (jump == 0 && (token == BLANK || ++repeats >= 10)) jump = 1;
             if (jump > 0) repeats = 0;
@@ -148,7 +162,38 @@ final class Engine implements AutoCloseable {
         }
       }
     }
-    return text.toString().replace('▁', ' ').trim();
+    return text.finish();
+  }
+
+  // Keep complete words across overlapping windows. A word is assigned to the
+  // half-open interval containing the centre of its emitted token frames.
+  static final class Words {
+    final int from, to;
+    final StringBuilder output = new StringBuilder(), word = new StringBuilder();
+    int first, last;
+
+    Words(int from, int to) {
+      this.from = from;
+      this.to = to;
+    }
+
+    void add(String piece, int frame) {
+      if (piece.startsWith("▁")) flush();
+      if (word.length() == 0) first = frame;
+      last = frame;
+      word.append(piece);
+    }
+
+    private void flush() {
+      int mid = (first + last + 1) * Segments.STEP / 2;
+      if (mid >= from && mid < to) output.append(word);
+      word.setLength(0);
+    }
+
+    String finish() {
+      flush();
+      return output.toString().replace('▁', ' ').trim();
+    }
   }
 
   @Override

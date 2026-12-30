@@ -62,6 +62,20 @@ public final class LocalCheck extends Instrumentation {
           out.putString("insertRejectPasswordAndCursor", "PASS");
         }
       }
+      if (Arrays.asList(getContext().getAssets().list("")).contains("observation.pcm")) {
+        try (InputStream in = getContext().getAssets().open("observation.pcm");
+            ByteArrayOutputStream data = new ByteArrayOutputStream()) {
+          byte[] b = new byte[16384];
+          for (int n; (n = in.read(b)) != -1; ) data.write(b, 0, n);
+          short[] pcm = new short[data.size() / 2];
+          ByteBuffer.wrap(data.toByteArray())
+              .order(ByteOrder.LITTLE_ENDIAN)
+              .asShortBuffer()
+              .get(pcm);
+          out.putLong("sample_ms", pcm.length * 1000L / Engine.RATE);
+          KeyboardCheck.verifyContinuous(this, pcm, out);
+        }
+      }
       out.putString("result", "PASS");
       finish(Activity.RESULT_OK, out);
     } catch (Throwable e) {

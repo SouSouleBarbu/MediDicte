@@ -164,7 +164,7 @@ public final class SetupActivity extends Activity {
             MUTED,
             false));
     space(root, 14);
-    full(root, btn(this, "Diclair 0.1.0  ·  Crédits et licences", false, v -> credits()), 50);
+    full(root, btn(this, "Diclair 0.2.0  ·  Crédits et licences", false, v -> credits()), 50);
     setContentView(scroll);
   }
 
@@ -243,7 +243,7 @@ public final class SetupActivity extends Activity {
     title.setText(ok ? "Prêt à dicter" : "Préparer la dictée");
     subtitle.setText(
         ok
-            ? "Français médical  ·  30 s par prise"
+            ? "Français médical  ·  Dictée continue"
             : "Configure ces trois éléments pour dicter en français.");
     check.setVisibility(ok ? View.VISIBLE : View.GONE);
     boolean busy = Models.importing >= 0;

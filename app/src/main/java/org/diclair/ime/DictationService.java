@@ -16,6 +16,7 @@ import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.*;
 
 public class DictationService extends InputMethodService {
@@ -38,6 +39,8 @@ public class DictationService extends InputMethodService {
   private String draft = "";
   private volatile long generation;
   private volatile boolean stopping;
+  private StringBuilder observation = new StringBuilder();
+  private boolean missing;
   private boolean active;
   private InputConnection target;
   private int start, end, atStart, atEnd;
@@ -144,7 +147,7 @@ public class DictationService extends InputMethodService {
   public void onStartInputView(EditorInfo info, boolean restarting) {
     super.onStartInputView(info, restarting);
     active = true;
-    reset();
+    if (target == null) reset();
   }
 
   @Override
@@ -200,6 +203,8 @@ public class DictationService extends InputMethodService {
     stopping = true;
     target = null;
     draft = "";
+    observation = new StringBuilder();
+    missing = false;
     if (message != null) message.setText("");
     if (panel != null) panel.setKeepScreenOn(false);
   }
@@ -227,8 +232,8 @@ public class DictationService extends InputMethodService {
     } else {
       show(
           Phase.IDLE,
-          "Dicte une phrase ou un court paragraphe.",
-          "Français médical  ·  30 s maximum",
+          "Dicte ton observation à ton rythme.",
+          "Français médical  ·  Dictée continue",
           "Dicter");
     }
   }
@@ -241,8 +246,10 @@ public class DictationService extends InputMethodService {
     badge.setText(rec ? "●  00:00" : review ? "Relecture" : busy ? "UltiMed" : "Hors ligne");
     badge.setTextColor(rec ? RED : JADE);
     int height = getResources().getConfiguration().screenHeightDp;
-    int box = review ? Math.min(184, Math.round(height * .25f))
-        : Math.min(rec ? 94 : 134, Math.round(height * .19f));
+    int box =
+        review
+            ? Math.min(184, Math.round(height * .25f))
+            : Math.min(rec ? 94 : 134, Math.round(height * .19f));
     ViewGroup.LayoutParams lp = scroll.getLayoutParams();
     lp.height = dp(this, Math.max(76, box));
     scroll.setLayoutParams(lp);
@@ -306,7 +313,7 @@ public class DictationService extends InputMethodService {
         if (connection.commitText(value, 1)) {
           discard();
           reset();
-          detail.setText("Texte inséré  ·  30 s maximum");
+          detail.setText("Texte inséré");
         } else fail("Insertion refusée par l’application.");
         break;
       default:
@@ -327,6 +334,7 @@ public class DictationService extends InputMethodService {
         "Transcription sur le téléphone…",
         "Le premier chargement peut prendre quelques secondes.",
         "En cours…");
+    if (observation.length() > 0) showTail();
   }
 
   private void record() {
@@ -348,7 +356,7 @@ public class DictationService extends InputMethodService {
     long id = ++generation;
     stopping = false;
     Arrays.fill(meter.points, 0);
-    show(Phase.RECORD, "Je t’écoute…", "Arrêt automatique à 30 secondes", "Terminer");
+    show(Phase.RECORD, "Je t’écoute…", "Touche « Terminer » à la fin de la dictée", "Terminer");
     Thread t = new Thread(() -> capture(id), "Diclair-micro");
     t.start();
   }
@@ -360,81 +368,167 @@ public class DictationService extends InputMethodService {
         });
   }
 
-  private void capture(long id) {
-    short[] pcm = new short[Engine.LIMIT];
-    int n = 0, last = 0;
-    AudioRecord recorder = null;
+  // Package-visible so the instrumentation APK can replace the microphone with a
+  // synthetic PCM source and exercise the real recording/stop/finalisation path.
+  interface Input extends AutoCloseable {
+    int read(short[] dst);
+
+    @Override
+    void close();
+  }
+
+  Input microphone() {
+    int min =
+        AudioRecord.getMinBufferSize(
+            Engine.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+    if (min <= 0) throw new IllegalStateException();
+    AudioRecord mic =
+        new AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            Engine.RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            Math.max(32768, min * 2));
     try {
-      int min =
-          AudioRecord.getMinBufferSize(
-              Engine.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-      if (min <= 0) throw new IllegalStateException();
-      recorder =
-          new AudioRecord(
-              MediaRecorder.AudioSource.VOICE_RECOGNITION,
-              Engine.RATE,
-              AudioFormat.CHANNEL_IN_MONO,
-              AudioFormat.ENCODING_PCM_16BIT,
-              Math.max(8192, min * 2));
-      if (generation != id) return;
-      recorder.startRecording();
-      if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
+      mic.startRecording();
+      if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
         throw new IllegalStateException();
-      while (generation == id && !stopping && n < pcm.length) {
-        int read = recorder.read(pcm, n, Math.min(800, pcm.length - n));
-        if (read <= 0) throw new IllegalStateException();
-        n += read;
-        if (n - last >= 800) {
+      return new Input() {
+        public int read(short[] dst) {
+          return mic.read(dst, 0, dst.length);
+        }
+
+        public void close() {
+          mic.release();
+        }
+      };
+    } catch (RuntimeException e) {
+      mic.release();
+      throw e;
+    }
+  }
+
+  static String elapsed(long samples) {
+    long seconds = samples / Engine.RATE;
+    return String.format(Locale.FRANCE, "●  %02d:%02d", seconds / 60, seconds % 60);
+  }
+
+  private void capture(long id) {
+    short[] block = new short[800];
+    // Bound the amount of outstanding audio, even if the device is under heavy load.
+    AtomicInteger pending = new AtomicInteger();
+    String problem = null;
+    try (Segments segments = new Segments(part -> enqueue(id, pending, part))) {
+      if (generation != id || stopping) {
+        post(id, () -> fail("Aucune voix détectée. Réessaie."));
+        return;
+      }
+      try (Input mic = microphone()) {
+        while (generation == id && !stopping) {
+          int n = mic.read(block);
+          if (n <= 0) throw new IllegalStateException();
+          if (generation != id) return;
+          segments.accept(block, n);
+          long samples = segments.samples();
           int peak = 0;
-          for (int j = last; j < n; j++) peak = Math.max(peak, Math.abs((int) pcm[j]));
+          for (int i = 0; i < n; i++) peak = Math.max(peak, Math.abs((int) block[i]));
           float amp = (float) Math.min(1, Math.sqrt(peak / 11000.0));
-          int seconds = n / Engine.RATE;
-          last = n;
           post(
               id,
               () -> {
                 if (phase == Phase.RECORD) {
                   meter.sample(amp);
-                  badge.setText(String.format(Locale.FRANCE, "●  00:%02d", seconds));
+                  badge.setText(elapsed(samples));
                 }
               });
+          if (pending.get() >= 6) {
+            problem = "Téléphone surchargé. La dictée a été interrompue.";
+            break;
+          }
         }
+      } catch (RuntimeException e) {
+        problem = "Micro interrompu. Vérifie la fin de la dictée.";
       }
-    } catch (RuntimeException e) {
-      Arrays.fill(pcm, (short) 0);
-      post(id, () -> fail("Micro indisponible. Vérifie son accès."));
-      return;
+      if (generation != id) return;
+      post(
+          id,
+          () -> {
+            if (phase == Phase.RECORD) waitForResult();
+          });
+      segments.finish();
     } finally {
-      if (recorder != null) recorder.release();
+      Arrays.fill(block, (short) 0);
     }
-    if (generation != id) {
-      Arrays.fill(pcm, (short) 0);
+    // The single inference executor also orders the last result after every partial.
+    String reason = problem;
+    Models.WORKER.execute(
+        () ->
+            post(
+                id,
+                () -> {
+                  if (observation.length() == 0) {
+                    fail(
+                        reason != null
+                            ? reason
+                            : missing
+                                ? "Transcription impossible."
+                                : "Aucune voix détectée. Réessaie.");
+                    return;
+                  }
+                  preview(observation.toString(), missing || reason != null);
+                  observation.setLength(0);
+                  if (reason != null && !missing) detail.setText(reason);
+                }));
+  }
+
+  private void enqueue(long id, AtomicInteger pending, Segments.Part part) {
+    if (generation != id || !Engine.audible(part.audio, part.audio.length)) {
+      part.erase();
       return;
     }
-    int count = n;
-    if (!Engine.audible(pcm, count)) {
-      Arrays.fill(pcm, (short) 0);
-      post(id, () -> fail("Aucune voix détectée. Réessaie."));
-      return;
-    }
-    post(id, this::waitForResult);
+    pending.incrementAndGet();
     Models.WORKER.execute(
         () -> {
           try {
-            if (generation != id) return;
+            if (id != generation) return;
             Engine engine = Models.engine(getApplicationContext());
-            if (generation != id) return;
-            String text = engine.transcribe(pcm, count);
-            post(id, () -> preview(text, count == Engine.LIMIT));
-          } catch (Exception | OutOfMemoryError | LinkageError e) {
-            post(id, () -> fail("Transcription impossible. Réessaie avec une phrase courte."));
+            if (id != generation) return;
+            String text = engine.transcribe(part);
+            if (!text.isEmpty()) post(id, () -> appendText(text));
+          } catch (Exception | OutOfMemoryError | LinkageError error) {
+            post(
+                id,
+                () -> {
+                  missing = true;
+                  appendText("[… passage non transcrit …]");
+                });
           } finally {
-            Arrays.fill(pcm, (short) 0);
+            part.erase();
+            pending.decrementAndGet();
           }
         });
   }
 
-  private void preview(String text, boolean cut) {
+  private void appendText(String text) {
+    if (observation.length() != 0) observation.append(' ');
+    observation.append(text);
+    if (phase == Phase.RECORD || phase == Phase.WAIT) showTail();
+  }
+
+  private void showTail() {
+    int n = observation.length();
+    // Display just the most recent text while recording. The review contains all of it.
+    message.setGravity(Gravity.START | Gravity.TOP);
+    message.setText(n > 650 ? "… " + observation.substring(n - 650) : observation.toString());
+    long id = generation;
+    scroll.post(
+        () -> {
+          if (generation == id && (phase == Phase.RECORD || phase == Phase.WAIT))
+            scroll.scrollTo(0, message.getHeight());
+        });
+  }
+
+  private void preview(String text, boolean interrupted) {
     if (text.isEmpty()) {
       fail("Aucune parole reconnue. Réessaie.");
       return;
@@ -451,8 +545,8 @@ public class DictationService extends InputMethodService {
     show(
         Phase.REVIEW,
         view,
-        cut
-            ? "Limite de 30 s atteinte. Vérifie la fin."
+        interrupted
+            ? "Dictée incomplète. Vérifie les passages manquants."
             : "Vérifie termes, chiffres, unités et négations.",
         "Insérer");
   }
