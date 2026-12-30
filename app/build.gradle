@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'org.diclair.ime'
+    compileSdk 35
+    testBuildType 'release'
+    defaultConfig {
+        applicationId 'org.diclair.ime'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        testInstrumentationRunner 'org.diclair.ime.LocalCheck'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        if (System.getenv('DICLAIR_KEYSTORE')) {
+            distribution {
+                storeFile file(System.getenv('DICLAIR_KEYSTORE'))
+                storePassword System.getenv('DICLAIR_STORE_PASSWORD')
+                keyAlias 'diclair'
+                keyPassword System.getenv('DICLAIR_STORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release {
+            if (System.getenv('DICLAIR_KEYSTORE')) signingConfig signingConfigs.distribution
+        }
+    }
+    packaging { resources { excludes += ['META-INF/INDEX.LIST'] } }
+}
+dependencies {
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3'
+    testImplementation 'junit:junit:4.13.2'
+}

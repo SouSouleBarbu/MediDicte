@@ -1,0 +1,289 @@
+package org.diclair.ime;
+
+import static android.view.ViewGroup.LayoutParams.*;
+import static org.diclair.ime.Ui.*;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.*;
+import android.view.inputmethod.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+public final class SetupActivity extends Activity {
+  private final TextView[] steps = new TextView[3];
+  private final Button[] buttons = new Button[3];
+  private TextView title, subtitle;
+  private LinearLayout check, modelLinks;
+  private InputMethodManager keyboard;
+  private EditText sample;
+  private final Runnable tick = this::refresh;
+  private boolean asked;
+
+  @Override
+  public void onCreate(Bundle b) {
+    super.onCreate(b);
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    getWindow()
+        .setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+    keyboard = getSystemService(InputMethodManager.class);
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    scroll.setBackgroundColor(PAPER);
+    scroll.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          v.setPadding(
+              insets.getSystemWindowInsetLeft(),
+              insets.getSystemWindowInsetTop(),
+              insets.getSystemWindowInsetRight(),
+              insets.getSystemWindowInsetBottom());
+          return insets;
+        });
+    LinearLayout root = col(this);
+    pad(root, 20, 20);
+    scroll.addView(root, MATCH_PARENT, WRAP_CONTENT);
+    LinearLayout brand = brand(this, false);
+    flex(brand, new Space(this), 1, 1);
+    TextView tag = label(this, "HORS LIGNE", 11, JADE, true);
+    tag.setLetterSpacing(.08f);
+    pad(tag, 12, 8);
+    tag.setBackground(bg(this, PALE, 18));
+    brand.addView(tag);
+    root.addView(brand);
+    space(root, 24);
+    title = label(this, "Préparer la dictée", 27, INK, true);
+    root.addView(title);
+    space(root, 6);
+    subtitle = label(this, "", 15, MUTED, false);
+    root.addView(subtitle);
+    space(root, 18);
+    check = col(this);
+    check.setBackground(bg(this, WHITE, 22));
+    pad(check, 16, 16);
+    check.addView(label(this, "Essayer le clavier", 18, INK, true));
+    space(check, 6);
+    check.addView(
+        label(
+            this,
+            "Utilise une phrase fictive. Dicte, relis puis touche « Insérer ».",
+            14,
+            MUTED,
+            false));
+    space(check, 10);
+    sample = new EditText(this);
+    sample.setBackground(bg(this, PAPER, 14));
+    pad(sample, 12, 10);
+    sample.setGravity(Gravity.TOP | Gravity.START);
+    sample.setTextColor(INK);
+    sample.setHintTextColor(MUTED);
+    sample.setTextSize(16);
+    sample.setHint("Touche ici pour dicter…");
+    sample.setSaveEnabled(false);
+    sample.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    sample.setInputType(
+        InputType.TYPE_CLASS_TEXT
+            | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    sample.setImeOptions(
+        EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    full(check, sample, 108);
+    space(check, 10);
+    LinearLayout cr = row(this);
+    flex(cr, btn(this, "Choisir le clavier", true, v -> keyboard.showInputMethodPicker()), 50, 2);
+    space(cr, 8);
+    flex(cr, btn(this, "Effacer", false, v -> sample.setText("")), 50, 1);
+    check.addView(cr);
+    check.setVisibility(View.GONE);
+    root.addView(check);
+    space(root, 12);
+    String[] names = {"UltiMed v2.1", "Microphone", "Clavier Android"};
+    for (int i = 0; i < 3; i++) {
+      int id = i;
+      LinearLayout box = col(this);
+      pad(box, 16, 14);
+      box.setBackground(bg(this, WHITE, 20));
+      LinearLayout r = row(this);
+      LinearLayout texts = col(this);
+      texts.addView(label(this, names[i], 17, INK, true));
+      space(texts, 4);
+      steps[i] = label(this, "", 13, MUTED, false);
+      texts.addView(steps[i]);
+      flex(r, texts, WRAP_CONTENT, 1);
+      space(r, 6);
+      buttons[i] = btn(this, "", false, v -> action(id));
+      buttons[i].setMinimumHeight(dp(this, 48));
+      r.addView(buttons[i]);
+      box.addView(r);
+      if (i == 0) {
+        modelLinks = col(this);
+        space(modelLinks, 10);
+        modelLinks.addView(
+            label(
+                this,
+                "Télécharge le fichier ZIP puis importe-le ici sans le décompresser.",
+                14,
+                MUTED,
+                false));
+        space(modelLinks, 10);
+        full(
+            modelLinks,
+            btn(
+                this,
+                "Télécharger le modèle · 668 Mo",
+                true,
+                v ->
+                    browser(
+                        "https://github.com/SouSouleBarbu/Diclair/releases/download/v0.1.0/"
+                            + Models.BUNDLE)),
+            52);
+        box.addView(modelLinks);
+      }
+      root.addView(box);
+      space(root, 10);
+    }
+    space(root, 4);
+    root.addView(label(this, "Confidentialité et relecture", 15, INK, true));
+    space(root, 5);
+    root.addView(
+        label(
+            this,
+            "Diclair n’a pas accès à Internet. Le micro démarre quand tu touches « Dicter ». Seul"
+                + " le texte validé est transmis à l’application ouverte. Vérifie les termes, les"
+                + " doses, les unités et les négations. Utilise uniquement les outils autorisés par"
+                + " ton établissement.",
+            14,
+            MUTED,
+            false));
+    space(root, 14);
+    full(root, btn(this, "Diclair 0.1.0  ·  Crédits et licences", false, v -> credits()), 50);
+    setContentView(scroll);
+  }
+
+  private void browser(String link) {
+    try {
+      startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+    } catch (ActivityNotFoundException e) {
+      Toast.makeText(this, "Aucun navigateur disponible", Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  private void action(int id) {
+    if (id == 0) {
+      Intent pick =
+          new Intent(Intent.ACTION_OPEN_DOCUMENT)
+              .setType("*/*")
+              .addCategory(Intent.CATEGORY_OPENABLE);
+      startActivityForResult(pick, 17);
+    } else if (id == 1) {
+      if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
+        startActivity(
+            new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName())));
+      else {
+        asked = true;
+        requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 12);
+      }
+    } else startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request == 17 && result == RESULT_OK && data != null && data.getData() != null)
+      Models.start(this, data.getData());
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+    super.onRequestPermissionsResult(code, permissions, grants);
+    refresh();
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    File bundle = Models.staged(this);
+    if (!Models.ready(this) && bundle != null && bundle.isFile() && Models.status.isEmpty())
+      Models.start(this, null);
+    refresh();
+  }
+
+  @Override
+  protected void onPause() {
+    Models.MAIN.removeCallbacks(tick);
+    super.onPause();
+  }
+
+  @Override
+  protected void onStop() {
+    if (sample != null) sample.setText("");
+    super.onStop();
+  }
+
+  private void refresh() {
+    Models.MAIN.removeCallbacks(tick);
+    boolean model = Models.ready(this),
+        mic =
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    boolean ime = false;
+    for (InputMethodInfo i : keyboard.getEnabledInputMethodList())
+      if (getPackageName().equals(i.getPackageName())) ime = true;
+    boolean ok = model && mic && ime;
+    title.setText(ok ? "Prêt à dicter" : "Préparer la dictée");
+    subtitle.setText(
+        ok
+            ? "Français médical  ·  30 s par prise"
+            : "Configure ces trois éléments pour dicter en français.");
+    check.setVisibility(ok ? View.VISIBLE : View.GONE);
+    boolean busy = Models.importing >= 0;
+    modelLinks.setVisibility(!model && !busy ? View.VISIBLE : View.GONE);
+    step(
+        0,
+        model,
+        model
+            ? "Modèle vérifié sur l’appareil"
+            : busy
+                ? "Vérification   " + Math.max(0, Models.importing) + " %"
+                : Models.status.isEmpty() ? "Modèle à importer" : Models.status,
+        "Importer");
+    if (busy) {
+      buttons[0].setVisibility(View.GONE);
+      Models.MAIN.postDelayed(tick, 250);
+    }
+    step(1, mic, mic ? "Autorisé" : "Nécessaire pour dicter", "Autoriser");
+    step(2, ime, ime ? "Activé dans Android" : "Activer Diclair dans la liste", "Activer");
+  }
+
+  private void step(int id, boolean ok, String details, String action) {
+    steps[id].setText(details);
+    steps[id].setTextColor(ok ? JADE : MUTED);
+    buttons[id].setText(ok ? "✓" : action);
+    buttons[id].setEnabled(!ok);
+    buttons[id].setVisibility(View.VISIBLE);
+  }
+
+  private void credits() {
+    try (InputStream in = getAssets().open("NOTICE.txt");
+        ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
+      byte[] b = new byte[4096];
+      for (int n; (n = in.read(b)) != -1; ) buf.write(b, 0, n);
+      new AlertDialog.Builder(this)
+          .setTitle("Diclair")
+          .setMessage(new String(buf.toByteArray(), StandardCharsets.UTF_8))
+          .setPositiveButton("Fermer", null)
+          .show();
+    } catch (IOException ignored) {
+    }
+  }
+}
