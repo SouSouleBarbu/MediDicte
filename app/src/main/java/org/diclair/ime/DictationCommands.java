@@ -183,4 +183,3 @@ final class DictationCommands {
     return interval.appendTail(result).toString();
   }
 }
-

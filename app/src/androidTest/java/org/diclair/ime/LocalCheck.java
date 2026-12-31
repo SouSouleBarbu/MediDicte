@@ -79,6 +79,7 @@ public final class LocalCheck extends Instrumentation {
       EditHistoryCheck.run(this,out);
       TypingExtrasCheck.run(this,out);
       ContactNamesCheck.run(this,out);
+      FieldModesCheck.run(this,out);
       ReplayCheck.run(this,out);
       JournalCheck.run(this,out);
       boolean enabled = false;

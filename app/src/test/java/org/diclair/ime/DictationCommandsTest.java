@@ -73,4 +73,3 @@ public final class DictationCommandsTest {
       assertEquals(phrase, phrase, formatted(phrase));
   }
 }
-

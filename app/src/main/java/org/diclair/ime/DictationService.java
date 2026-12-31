@@ -185,7 +185,11 @@ public class DictationService extends InputMethodService {
     super.onStartInput(info, restarting);
     if(!restarting)pastedInField=false;
     discard();
-    if(typing!=null) { typing.forget(); displayBoard(restarting&&windowVisible ? onBoard : !autoVoice()); }
+    if(typing!=null){
+      boolean sameMode=typing.board.layout==EditorMode.detect(info);
+      typing.forget();
+      displayBoard(restarting&&windowVisible&&sameMode ? onBoard : !autoVoice());
+    }
     start = info.initialSelStart;
     end = info.initialSelEnd;
     if (panel != null) reset();
@@ -195,7 +199,8 @@ public class DictationService extends InputMethodService {
   public void onStartInputView(EditorInfo info, boolean restarting) {
     super.onStartInputView(info, restarting);
     active = true;
-    if(!restarting||!windowVisible)displayBoard(!autoVoice());
+    if(!restarting||!windowVisible||typing!=null&&typing.board.layout!=EditorMode.detect(info))
+      displayBoard(!autoVoice());
     if(typing!=null&&onBoard)typing.refreshCase();
     if (target == null) reset();
     autoStartOnce();
@@ -288,10 +293,14 @@ public class DictationService extends InputMethodService {
         == PackageManager.PERMISSION_GRANTED;
   }
 
+  private static boolean voiceField(EditorInfo f){
+    return f!=null&&EditorMode.supported(f.inputType)&&!EditorRules.protectedField(f.inputType)
+        &&EditorMode.detect(f)==EditorMode.TEXT;
+  }
   private void reset() {
     if (panel == null) return;
     EditorInfo info = getCurrentInputEditorInfo();
-    if (info == null || EditorRules.protectedField(info.inputType)) {
+    if (!voiceField(info)) {
       show(
           Phase.LOCKED,
           "Dictée indisponible dans ce champ.",
@@ -342,14 +351,15 @@ public class DictationService extends InputMethodService {
   void openOptions(){startActivity(new Intent(this,SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
   InputConnection typingConnection(){
     EditorInfo field=getCurrentInputEditorInfo();
-    if(!active||!windowVisible||!onBoard||!deviceReady()||field==null||EditorRules.protectedField(field.inputType))return null;
+    if(!active||!windowVisible||!onBoard||!deviceReady()||field==null||!EditorMode.supported(field.inputType)
+        ||typing==null||typing.board.layout!=EditorMode.detect(field))return null;
     return getCurrentInputConnection();
   }
   void openDictionary(){
     startActivity(new Intent(this,WordsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
   }
   void openTools(){
-    if(typingConnection()==null||tools==null)return;
+    if(typingConnection()==null||typing.board.layout.literal()||tools==null)return;
     typing.board.setVisibility(View.GONE);
     tools.setVisibility(View.VISIBLE);
     tools.feedback("Édition");
@@ -360,7 +370,7 @@ public class DictationService extends InputMethodService {
   }
   void openHistory(){
     InputConnection ic=typingConnection();
-    if(ic==null||clips==null||clips.showing())return;
+    if(ic==null||typing.board.layout.literal()||clips==null||clips.showing())return;
     typing.board.setVisibility(View.GONE);
     clips.open(ic);
   }
@@ -383,8 +393,10 @@ public class DictationService extends InputMethodService {
     if(clips!=null&&clips.showing())clips.hidePanel();
     if(tools!=null)tools.setVisibility(View.GONE);
     EditorInfo field=getCurrentInputEditorInfo();
-    onBoard=showKeys&&field!=null&&!EditorRules.protectedField(field.inputType);
-    if(onBoard)typing.board.start(field,false);
+    EditorMode layout=EditorMode.detect(field);
+    // A special editor always opens its own keyboard, even when automatic dictation is on.
+    onBoard=(showKeys||layout.literal())&&field!=null&&EditorMode.supported(field.inputType);
+    if(onBoard)typing.board.start(field,layout.literal());
     typing.board.setVisibility(onBoard?View.VISIBLE:View.GONE);
     if(onBoard&&active&&windowVisible)typing.refreshCase();
     panel.setVisibility(onBoard?View.GONE:View.VISIBLE);
@@ -400,7 +412,7 @@ public class DictationService extends InputMethodService {
     discard();reset();opened=true;displayBoard(true);
   }
   void toVoice(){
-    if(typingConnection()==null)return;
+    if(typingConnection()==null||!voiceField(getCurrentInputEditorInfo()))return;
     typing.releaseSuggestions();discard();reset();opened=true;displayBoard(false);
     if(phase==Phase.IDLE)record();
   }
@@ -461,8 +473,7 @@ public class DictationService extends InputMethodService {
     if (!active
         || !windowVisible
         || !permitted()
-        || field == null
-        || EditorRules.protectedField(field.inputType)
+        || !voiceField(field)
         || !Models.ready(this)) {
       reset();
       return;
@@ -672,8 +683,7 @@ public class DictationService extends InputMethodService {
         && target == connection
         && connection != null
         && getCurrentInputConnection() == connection
-        && field != null
-        && !EditorRules.protectedField(field.inputType)
+        && voiceField(field)
         && start == atStart
         && end == atEnd
         && start == end

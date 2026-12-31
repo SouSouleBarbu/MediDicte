@@ -86,7 +86,8 @@ final class Typing implements Azerty.Host {
   }
   private int contextMask(){
     EditorInfo field=service.getCurrentInputEditorInfo();
-    if(field==null||!service.deviceReady()||!CorrectionBook.allowed(field.inputType,field.imeOptions)){
+    if(field==null||board.layout.literal()||EditorMode.detect(field).literal()||!service.deviceReady()
+        ||!CorrectionBook.allowed(field.inputType,field.imeOptions)){
       clearVoice();
       return 0;
     }
@@ -117,14 +118,15 @@ final class Typing implements Azerty.Host {
   }
   boolean tracking(){
     EditorInfo field=service.getCurrentInputEditorInfo();
-    return store.options.getBoolean("on",false)&&field!=null&&
+    return !board.layout.literal()&&field!=null&&!EditorMode.detect(field).literal()&&store.options.getBoolean("on",false)&&
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
   void forget(){
     session++;resetWord();
     clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
-    changes.finish();board.cancelTouch();clear();edits.reset();
+    // A restarted editor may reuse the connection. Invalidate the previous selection before cancelTouch().
+    changes.finish();deleteArmed=false;edits.reset();clear();board.cancelTouch();
   }
   void releaseSuggestions(){resetWord();clear();board.cancelTouch();}
   void rememberDictation(int at,String inserted){
@@ -152,7 +154,7 @@ final class Typing implements Azerty.Host {
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
   }
   void moved(int start,int end){
-    if(writing)return;
+    if(writing||board.layout.literal())return;
     if(start!=end||(expected!=-1&&start!=expected)){resetWord();clear();}
     else if(!typed.isEmpty()&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
     refreshCase();
@@ -162,6 +164,7 @@ final class Typing implements Azerty.Host {
     return info!=null&&SentenceCase.eligible(info.inputType)&&!literal(info)&&board.prefs.getBoolean("autoCaps",true);
   }
   void refreshCase(){
+    if(board.layout.literal())return;
     InputConnection ic=service.typingConnection();
     if(ic==null||!autoCaps()){board.updateCase(false);return;}
     CharSequence left=ic.getTextBeforeCursor(SentenceCase.WINDOW,0);
@@ -212,6 +215,7 @@ final class Typing implements Azerty.Host {
     });
   }
   @Override public void glide(float[] coords,int shift){
+    if(board.layout.literal())return;
     clear();
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
@@ -321,7 +325,7 @@ final class Typing implements Azerty.Host {
     }
   }
   boolean paste(InputConnection ic,String text){
-    if(ic==null||ic!=service.typingConnection())return false;
+    if(ic==null||board.layout.literal()||ic!=service.typingConnection())return false;
     resetWord();clear();clearVoice();changes.invalidate();
     // Neither the clipboard nor a subsequent snapshot of this field is a training label.
     EditHistory.Mark mark=edits.before(ic,service.rangeFrom(),service.rangeTo());
@@ -335,7 +339,7 @@ final class Typing implements Azerty.Host {
     return ok;
   }
   private static boolean literal(EditorInfo info){
-    return "org.diclair.ime.literal".equals(info.privateImeOptions);
+    return EditorMode.detect(info).literal()||"org.diclair.ime.literal".equals(info.privateImeOptions);
   }
   private String beforeOrEmpty(){
     InputConnection ic=service.typingConnection();
@@ -373,6 +377,7 @@ final class Typing implements Azerty.Host {
     Models.MAIN.postDelayed(suggestLater,30);
   }
   private void computeSuggestions(){
+    if(board.layout.literal())return;
     InputConnection ic=service.typingConnection();
     if(ic==null||board.getVisibility()!=View.VISIBLE||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
     String left=before(ic),word=lastWord(left);
@@ -422,6 +427,7 @@ final class Typing implements Azerty.Host {
     }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();}
   }
   void addWord(){
+    if(board.layout.literal())return;
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
     CharSequence selected=ic.getSelectedText(0);
@@ -434,6 +440,7 @@ final class Typing implements Azerty.Host {
     });
   }
   void edit(String key){
+    if(board.layout.literal())return;
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
     boolean undo=key.equals("undo"),redo=key.equals("redo");
@@ -453,8 +460,39 @@ final class Typing implements Azerty.Host {
         case "redo"->"Rétabli";default->edits.selecting()?"Sélection active":"Édition";
       });
   }
+  // This route deliberately skips edit snapshots, suggestions, gesture tracking and voice memory.
+  // Never query text or selection contents in a password, PIN or verification-code editor.
+  private void literalAction(InputConnection ic,String key){
+    EditorMode mode=board.layout;
+    switch(key){
+      case "picker":service.showPicker();return;
+      case "paste":
+        if(!mode.sensitive()&&!ic.performContextMenuAction(android.R.id.paste))board.notice("Collage indisponible");
+        return;
+      case "left":case "right":
+        service.sendDownUpKeyEvents(key.equals("left")?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);
+        return;
+      case "return":case "\n":
+        if(!service.sendDefaultEditorAction(true))service.sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
+        return;
+      case "del":
+        int a=service.rangeFrom(),b=service.rangeTo();
+        boolean ok=a>=0&&b>a?ic.commitText("",1):ic.deleteSurroundingTextInCodePoints(1,0);
+        if(!ok)service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+        return;
+    }
+    String value=key;
+    if(FieldShortcut.supported(mode,key)){
+      CharSequence prefix=ic.getTextBeforeCursor(256,0);
+      if(ic!=service.typingConnection()||mode!=board.layout)return;
+      value=FieldShortcut.suffix(mode,key,prefix);
+    }else if(key.codePointCount(0,key.length())!=1&&!(mode==EditorMode.TIME&&key.equals("00")))return;
+    if(value.isEmpty())return;
+    if(ic.commitText(value,1)&&ic==service.typingConnection()&&board.layout==mode)board.consumeCase();
+  }
   @Override public void action(String value){
     InputConnection ic=service.typingConnection();if(ic==null)return;
+    if(board.layout.literal()){literalAction(ic,value);return;}
     if(value.startsWith("choice")){
       if(choiceRevision!=-1&&(choiceRevision!=ContactNames.revision()||!ContactNames.enabled(service))){clear();return;}
       int k=value.charAt(6)-'0';

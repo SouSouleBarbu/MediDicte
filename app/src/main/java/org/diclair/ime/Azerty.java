@@ -4,6 +4,7 @@ import android.content.*;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.os.*;
+import android.text.InputType;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import java.util.*;
@@ -30,6 +31,11 @@ final class Azerty extends View {
   String note="";
   boolean learning,warn,dragging,held,repeat,sliding,privateMode;
   int mode,shift,count,action,popupIndex,popupDefault;
+  EditorMode layout=EditorMode.TEXT;
+  private boolean signedNumber,decimalNumber,textCode,codeLetters;
+  private static final int SHORTCUT=4,TOOL=5;
+  private static final String[] WEB_KEYS={"https://",".fr",".com"};
+  private static final String[] MAIL_KEYS={"domain:gmail.com","domain:orange.fr","domain:outlook.fr"};
   private int deleteWords=-1;
   final SentenceCase casing=new SentenceCase();
   final int pasteSlop;
@@ -65,12 +71,26 @@ final class Azerty extends View {
     Glide.prepare(c,()->{if(isAttachedToWindow())invalidate();});
   }
   void start(EditorInfo f,boolean restricted){
-    learning=f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&Journal.prefs(getContext()).getBoolean("on",false);
-    cancelTouch();privateMode=restricted;mode=0;casing.reset();shift=0;
+    cancelTouch();
+    layout=f==null?EditorMode.TEXT:EditorMode.detect(f);
+    textCode=layout==EditorMode.OTP&&(f.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT;
+    codeLetters=false;
+    signedNumber=layout==EditorMode.NUMBER&&layout.signed(f);
+    decimalNumber=layout==EditorMode.NUMBER&&layout.decimal(f);
+    privateMode=restricted||layout!=EditorMode.TEXT;
+    learning=!privateMode&&f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&Journal.prefs(getContext()).getBoolean("on",false);
+    mode=0;casing.reset();shift=0;
+    setContentDescription(switch(layout){
+      case TEXT->"Clavier français AZERTY, glissement et dictée";
+      case URL->"Clavier pour adresses web";
+      case EMAIL->"Clavier pour adresses e-mail";
+      default->"Clavier · "+header();
+    });
     action=f==null||(f.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0?EditorInfo.IME_ACTION_NONE:f.imeOptions&EditorInfo.IME_MASK_ACTION;
     setChoices(new String[0],false);build();
   }
   void setChoices(String[] words,boolean uncertain){
+    if(layout!=EditorMode.TEXT&&words.length!=0)words=new String[0];
     // A delayed prediction must not change the word under a finger that's already down.
     if(pressed!=null&&pressed.title.startsWith("choice")&&!Arrays.equals(suggestions,words))cancelTouch();
     suggestions=words;warn=uncertain;note="";invalidate();
@@ -78,7 +98,7 @@ final class Azerty extends View {
   void notice(String s){note=s;invalidate();removeCallbacks(clear);postDelayed(clear,2000);}
   final Runnable clear=()->{note="";invalidate();};
   void updateCase(boolean automatic){
-    casing.update(automatic);
+    casing.update(automatic&&layout==EditorMode.TEXT);
     if(shift!=casing.mode()){shift=casing.mode();build();}
   }
   void consumeCase(){casing.consumed();updateCase(false);}
@@ -112,10 +132,69 @@ final class Azerty extends View {
       add(k,i<hints.length()?part(hints,i):"",start==0?i:i+1.5f,1,y,h,0);i++;
     }
   }
+  private String header(){
+    return switch(layout){
+      case PHONE->"Téléphone";
+      case NUMBER->decimalNumber?"Nombre décimal":"Nombre entier";
+      case DATE->"Date";
+      case TIME->"Heure";
+      case DATETIME->"Date et heure";
+      case PIN->"Code PIN";
+      case PASSWORD->"Mot de passe";
+      case OTP->"Code de vérification";
+      default->"";
+    };
+  }
+  private boolean showingPad(){return layout.keypad()&&!codeLetters;}
+  private void shortcuts(){
+    // Same geometry drives both rendering and hit-testing, including the toolbar.
+    add("picker","",0,1.1f,12,108,TOOL);
+    if(textCode)add(codeLetters?"123":"ABC","",8.65f,1.35f,12,108,SHORTCUT);
+    else if(!layout.sensitive())add("paste","",8.9f,1.1f,12,108,TOOL);
+    if(layout==EditorMode.EMAIL||layout==EditorMode.URL){
+      String[] choices=layout==EditorMode.EMAIL?MAIL_KEYS:WEB_KEYS;
+      for(int i=0;i<choices.length;i++)add(choices[i],"",1.1f+2.6f*i,2.6f,12,108,SHORTCUT);
+    }
+  }
+  private void keypadKey(String label,float col,float units,int row,int rows,int kind){
+    add(label,"",col,units,148+189.5f*row,189.5f*rows-20,kind);
+  }
+  private void keypad(){
+    // The bottom of every keypad lines up with the AZERTY return key (y=886).
+    boolean compact=layout==EditorMode.OTP||layout==EditorMode.PIN||
+        layout==EditorMode.NUMBER&&!signedNumber&&!decimalNumber;
+    float w=compact?10/3f:2.6f;
+    for(int i=0;i<9;i++)keypadKey(Integer.toString(i+1),(i%3)*w,w,i/3,1,0);
+    keypadKey("0",w,w,3,1,0);
+    if(compact){
+      keypadKey("del",0,w,3,1,1);
+      keypadKey("return",2*w,w,3,1,3);
+      return;
+    }
+    String left,right,upper=null,lower=null;
+    switch(layout){
+      case PHONE->{left="*";right="#";upper="+";}
+      case DATE->{left="/";right="-";}
+      case TIME->{left=":";right="00";}
+      case DATETIME->{left="/";right=":";upper="-";lower="space";}
+      default->{
+        left=decimalNumber?",":"-";right=decimalNumber?".":"+";
+        if(decimalNumber&&signedNumber){upper="-";lower="+";}
+      }
+    }
+    keypadKey(left,0,w,3,1,1);keypadKey(right,2*w,w,3,1,1);
+    float side=3*w,span=10-side;
+    keypadKey("del",side,span,0,upper==null?2:1,1);
+    if(upper!=null)keypadKey(upper,side,span,1,1,1);
+    if(lower!=null)keypadKey(lower,side,span,2,1,1);
+    keypadKey("return",side,span,lower==null?2:3,lower==null?2:1,3);
+  }
   void build(){
     keys.clear();
     float inset=sx>0?Math.min(24,Math.round(3*getResources().getDisplayMetrics().density)/sx):0;
     edge=prefs.getBoolean("wide",false)?77:5+inset; pitch=(1080-2*edge)/10;
+    if(layout!=EditorMode.TEXT)shortcuts();
+    if(showingPad()){keypad();invalidate();return;}
     if(mode==0){
       row("1234567890","",0,148,122);
       row(ABC[0],ALT[0],0,291,129);
@@ -132,9 +211,16 @@ final class Azerty extends View {
     }
     add("del","",8.5f,1.5f,mode==0?596:548,mode==0?130:151,1);
     add(mode==0?"?123":"ABC","",0,1.5f,749,137,2);
-    add(",","",1.5f,1,749,137,1);
-    add(mode==0?"smile":"pad","",2.5f,1,749,137,0);
-    add("space","",3.5f,4,749,137,0);
+    if(layout==EditorMode.EMAIL||layout==EditorMode.URL){
+      add(layout==EditorMode.EMAIL?"@":"/","",1.5f,1,749,137,1);
+      add("_","",2.5f,1,749,137,0);
+      add("space","",3.5f,3,749,137,0);
+      add("-","",6.5f,1,749,137,0);
+    }else{
+      add(",","",1.5f,1,749,137,1);
+      add(layout.sensitive()?"_":mode==0?"smile":"pad","",2.5f,1,749,137,0);
+      add("space","",3.5f,4,749,137,0);
+    }
     add(".","",7.5f,1,749,137,1);
     add("return","",8.5f,1.5f,749,137,3);invalidate();
   }
@@ -169,6 +255,11 @@ final class Azerty extends View {
         else if(action==EditorInfo.IME_ACTION_GO||action==EditorInfo.IME_ACTION_SEND||action==EditorInfo.IME_ACTION_NEXT){lines(c,-24,0,24,0);lines(c,5,-18,24,0,5,18);}
         else {lines(c,24,-16,24,8,-23,8);lines(c,-9,-6,-23,8,-9,22);}break;
       case "mic":fill(c,new RectF(-8,-24,8,7),8,color);stroke(color,4.5f);c.drawArc(-17,-18,17,16,0,180,false,p);lines(c,0,16,0,24);break;
+      case "picker":
+        c.drawCircle(0,0,26,p);c.drawOval(-12,-26,12,26,p);lines(c,-26,0,26,0);break;
+      case "lock":
+        c.drawRoundRect(-19,-4,19,25,6,6,p);c.drawArc(-12,-25,12,0,180,180,false,p);
+        lines(c,-12,-12,-12,-4);lines(c,12,-12,12,-4);lines(c,0,8,0,13);break;
       case "grid":for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)fill(c,new RectF(i*13-10,j*13-10,i*13+10,j*13+10),5,color);break;
       case "left":lines(c,8,-17,-9,0,8,17);break;
       case "right":lines(c,-8,-17,9,0,-8,17);break;
@@ -185,10 +276,27 @@ final class Azerty extends View {
     int item=(int)((x-CHOICE_LEFT)*suggestions.length/(CHOICE_RIGHT-CHOICE_LEFT));
     return "choice"+Math.min(suggestions.length-1,item);
   }
+  private void drawShortcut(Canvas c,Key k,boolean highlighted){
+    RectF r=k.rect;
+    float x=r.centerX(),y=r.centerY();
+    if(k.kind==TOOL){
+      if(highlighted){p.setColor(glow);p.setStyle(Paint.Style.FILL);c.drawOval(x-48*glyphRatio,y-48,x+48*glyphRatio,y+48,p);}
+      icon(c,k.title,x,y,ink);
+      return;
+    }
+    boolean primary=layout==EditorMode.URL&&k.title.equals("https://");
+    p.setColor(highlighted?glow:primary?extra:key);p.setStyle(Paint.Style.FILL);
+    c.drawRoundRect(r,54*glyphRatio,54,p);
+    String label=k.title.startsWith("domain:")?k.title.substring("domain:".length()):k.title;
+    text(c,label,x,y,layout==EditorMode.EMAIL?39:45,primary?accent:ink,r.width()-26*glyphRatio,primary);
+  }
   @Override protected void onDraw(Canvas c){
     super.onDraw(c);if(sx<=0||sy<=0)return;c.save();c.scale(sx,sy);
     if(!note.isEmpty())text(c,note,540,65,41,ink,985,true);
-    else if(suggestions.length!=0){
+    else if(layout!=EditorMode.TEXT){
+      if(!header().isEmpty())text(c,header(),540,65,43,ink,730,true);
+      if(layout.sensitive()&&!textCode)icon(c,"lock",pos(8.9f)+.55f*pitch-7,66,muted);
+    }else if(suggestions.length!=0){
       icon(c,"grid",59,63,ink);
       float span=(CHOICE_RIGHT-CHOICE_LEFT)/suggestions.length;
       for(int n=0;n<suggestions.length;n++){
@@ -209,11 +317,19 @@ final class Azerty extends View {
     for(Key k:keys){
       RectF r=k.rect;float x=r.centerX(),y=r.centerY(),radius=k.kind>1?72:18;
       boolean highlighted=pressed==k&&!dragging;
+      if(k.kind==SHORTCUT||k.kind==TOOL){
+        if(note.isEmpty())drawShortcut(c,k,highlighted);
+        continue;
+      }
+      if(showingPad())radius=k.kind==3?62:32;
       int bg=k.kind==3?accent:k.kind!=0?extra:key, fg=k.kind==3?paper:k.kind!=0?accent:ink;
       p.setStyle(Paint.Style.FILL);p.setColor(line);
       c.save();c.translate(0,2);c.drawRoundRect(r,radius*glyphRatio,radius,p);c.restore();
       p.setColor(highlighted?glow:bg);c.drawRoundRect(r,radius*glyphRatio,radius,p);if(highlighted)fg=ink;
-      if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
+      if(showingPad()&&k.title.equals("space"))text(c,"Espace",x,y,43,fg,r.width()-20,false);
+      else if(showingPad()&&(k.title.length()==1||k.title.equals("00"))){
+        text(c,k.title,x,y-2,82,fg,r.width()-18,false);
+      }else if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
       else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
         text(c,k.title,x,y-1,k.title.length()>2?45:70,fg,r.width()-13,false);
       }else icon(c,k.title,x,y,fg);
@@ -265,14 +381,16 @@ final class Azerty extends View {
     for(Key k:keys)if(x>=k.rect.left-7&&x<=k.rect.right+7&&y>=k.rect.top-12&&y<=k.rect.bottom+12)return k;
     return null;
   }
-  boolean letter(){return pressed!=null&&mode==0&&pressed.title.length()==1&&Character.isLetter(pressed.title.charAt(0));}
+  boolean letter(){return !privateMode&&pressed!=null&&mode==0&&pressed.title.length()==1&&Character.isLetter(pressed.title.charAt(0));}
   void feedback(){performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);}
   final Runnable holding=this::hold;
   void hold(){
     if(pressed==null||dragging||sliding||held||deleteWords>=0)return;
     String k=pressed.title.toLowerCase(Locale.FRANCE);
+    if(pressed.kind==TOOL||pressed.kind==SHORTCUT)return;
     if(k.equals("paste")){held=true;feedback();host.action("paste");return;}
     if(k.equals("del")){repeat=true;host.action("del");if(repeat)postDelayed(holding,62);return;}
+    if(showingPad()||(layout!=EditorMode.TEXT&&k.equals("return")))return;
     if(k.equals("space")){held=true;feedback();host.action("picker");return;}
     if(k.equals("return")){held=true;feedback();host.action("\n");return;}
     if(k.equals(".")){openPunctuation();return;}
@@ -298,6 +416,18 @@ final class Azerty extends View {
     if(preview)host.action("deleteCancel");
   }
   private void deleteTouch(float x,float y,boolean up){
+    if(privateMode){
+      // A protected editor can only receive ordinary deletes, never selection previews.
+      if(!pressed.rect.contains(x,y)&&Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){
+        cancelTouch();return;
+      }
+      if(up){
+        boolean single=!repeat;
+        cancelTouch();
+        if(single)host.action("del");
+      }
+      return;
+    }
     if(!repeat){
       float distance=(downX-x)/pitch;
       if(deleteWords<0&&(distance<-.65f||Math.abs(y-downY)>pressed.rect.height())){
@@ -333,9 +463,16 @@ final class Azerty extends View {
     switch(k){
       case "shift":
         casing.toggle(SystemClock.uptimeMillis());shift=casing.mode();build();break;
-      case "paste":host.action("history");break;
+      case "paste":
+        if(!layout.sensitive())host.action(layout==EditorMode.TEXT?"history":"paste");
+        break;
       case "?123":mode=1;build();break;
-      case "ABC":mode=0;build();break;
+      case "ABC":
+        if(textCode)codeLetters=true;
+        mode=0;build();break;
+      case "123":
+        if(textCode){codeLetters=false;mode=0;casing.reset();shift=0;build();}
+        break;
       case "=\\<":mode=2;build();break;
       case "smile":mode=3;build();break;
       case "pad":mode=mode==4?1:4;build();break;
@@ -348,20 +485,30 @@ final class Azerty extends View {
     if(a==MotionEvent.ACTION_CANCEL||event.getPointerCount()!=1){cancelTouch();return true;}
     if(a==MotionEvent.ACTION_DOWN){
       cancelTouch();downX=slideX=x;downY=y;downAt=event.getEventTime();
-      if(y<135){
-        if(!note.isEmpty()){note="";invalidate();return true;}
+      if(y<135&&!note.isEmpty()){note="";invalidate();return true;}
+      if(y<135&&layout==EditorMode.TEXT){
         String code=toolbarAction(x);
         pressed=new Key(code,"",0,0,1080,135,0);
         if(code.equals("paste"))postDelayed(holding,HOLD_MS);
         return true;
       }
       pressed=hit(x,y);if(pressed==null)return true;
+      if(pressed.kind==TOOL||pressed.kind==SHORTCUT){invalidate();return true;}
       if(letter())point(x,y,downAt);
       if(pressed.title.equals("del")){feedback();postDelayed(holding,DELETE_HOLD_MS);}
       else postDelayed(holding,HOLD_MS);
       invalidate();return true;
     }
     if(pressed==null)return true;
+    if(pressed.kind==TOOL||pressed.kind==SHORTCUT){
+      if(hit(x,y)!=pressed||pressed.title.equals("paste")&&Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){
+        cancelTouch();return true;
+      }
+      if(a==MotionEvent.ACTION_UP){
+        String title=pressed.title;cancelTouch();feedback();tap(title);
+      }
+      return true;
+    }
     if(pressed.title.equals("del")){
       deleteTouch(x,y,a==MotionEvent.ACTION_UP);return true;
     }
@@ -371,6 +518,10 @@ final class Azerty extends View {
       }
       if(a==MotionEvent.ACTION_UP&&!held&&event.getEventTime()-downAt>=HOLD_MS)hold();
       if(pressed==null)return true;
+    }
+    if(privateMode&&!held&&!pressed.title.equals("space")&&hit(x,y)!=pressed&&
+        Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){
+      cancelTouch();return true;
     }
     // A congested main thread can deliver UP before the delayed callback.
     if(a==MotionEvent.ACTION_UP&&pressed.rect.top>0&&!held&&!dragging&&!sliding&&
@@ -383,11 +534,11 @@ final class Azerty extends View {
         popupIndex=Math.min(popup.length()-1,Math.max(0,(int)((x-popX)/popW)));
       else popupIndex=popupDefault;
     }else if(!held){
-      if(pressed.title.equals("space")&&Math.abs(x-downX)>27){
+      if(pressed.title.equals("space")&&!showingPad()&&Math.abs(x-downX)>27){
         sliding=true;removeCallbacks(holding);
         int delta=(int)((x-slideX)/32);if(delta!=0){host.action(delta>0?"right":"left");slideX=x;}
       }
-      if(letter()&&!privateMode){
+      if(letter()){
         if(Math.hypot((x-downX)*108/pitch,y-downY)>53){dragging=true;removeCallbacks(holding);}
         for(int i=0;i<event.getHistorySize();i++)point(event.getHistoricalX(i)/sx,event.getHistoricalY(i)/sy,event.getHistoricalEventTime(i));
         point(x,y,event.getEventTime());

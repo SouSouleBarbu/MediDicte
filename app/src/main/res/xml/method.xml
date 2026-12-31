@@ -4,4 +4,3 @@
     <subtype android:imeSubtypeLocale="fr_FR" android:languageTag="fr-FR"
         android:imeSubtypeMode="keyboard" android:label="@string/ime_label" />
 </input-method>
-

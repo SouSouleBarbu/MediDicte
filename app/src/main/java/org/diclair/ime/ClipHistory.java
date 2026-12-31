@@ -58,7 +58,8 @@ final class ClipHistory implements ClipboardManager.OnPrimaryClipChangedListener
   private boolean safeField(){
     // A focused editor can remain active while the keyboard itself is hidden.
     EditorInfo field=service.getCurrentInputEditorInfo();
-    return field==null||((field.inputType==0||!EditorRules.protectedField(field.inputType))
+    return field==null||(!EditorMode.detect(field).sensitive()
+        &&(field.inputType==0||!EditorRules.protectedField(field.inputType))
         &&(field.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)==0);
   }
   static boolean sensitive(ClipDescription d){

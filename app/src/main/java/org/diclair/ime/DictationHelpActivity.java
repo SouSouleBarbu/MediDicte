@@ -186,4 +186,3 @@ public final class DictationHelpActivity extends Activity {
     card.addView(line, MATCH_PARENT, WRAP_CONTENT);
   }
 }
-

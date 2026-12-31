@@ -25,3 +25,16 @@ local.properties
 *.bundle
 *.key
 *.pem
+
+/app/src/privateMedical/
+/app/src/androidTest/assets/
+*.mdlog
+*.hist
+*.gcm
+*.mbox
+*.dat
+*.sqlite
+*.jsonl
+*.mp3
+*.m4a
+*.pfx
