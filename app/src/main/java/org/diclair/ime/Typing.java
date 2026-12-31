@@ -818,6 +818,35 @@ final class Typing implements Azerty.Host {
     if(value.isEmpty())return;
     if(ic.commitText(value,1)&&ic==service.typingConnection()&&board.layout==mode)board.consumeCase();
   }
+  @Override public void cursor(boolean vertical,int steps){
+    InputConnection ic=service.typingConnection();
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    if(ic==null||steps==0||field==null)return;
+    boolean special=board.layout.literal()||literal(field);
+    if(vertical&&(special||(field.inputType&android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE)==0))return;
+    resetWord();clear();edits.stopSelecting();
+    if(!vertical&&!special&&EditHistory.moveCharacters(ic,steps))return;
+
+    // Let the editor use its own visual layout, including soft wraps, fonts and
+    // remembered column. Protected fields receive horizontal arrows only.
+    int key=vertical?(steps<0?KeyEvent.KEYCODE_DPAD_UP:KeyEvent.KEYCODE_DPAD_DOWN)
+                    :(steps<0?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);
+    long current=session;
+    for(int i=0;i<Math.abs(steps);i++){
+      if(current!=session||ic!=service.typingConnection())break;
+      if(vertical&&service.rangeFrom()==service.rangeTo()){
+        CharSequence edge=steps<0?ic.getTextBeforeCursor(1,0):ic.getTextAfterCursor(1,0);
+        if(edge!=null&&edge.length()==0)break;
+        if(current!=session||ic!=service.typingConnection())break;
+      }
+      long time=android.os.SystemClock.uptimeMillis();
+      KeyEvent down=new KeyEvent(time,time,KeyEvent.ACTION_DOWN,key,0,0,
+          KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_SOFT_KEYBOARD|KeyEvent.FLAG_KEEP_TOUCH_MODE,
+          InputDevice.SOURCE_KEYBOARD);
+      ic.sendKeyEvent(down);
+      ic.sendKeyEvent(KeyEvent.changeAction(down,KeyEvent.ACTION_UP));
+    }
+  }
   @Override public void action(String value){
     InputConnection ic=service.typingConnection();if(ic==null)return;
     if(board.layout.literal()){literalAction(ic,value);return;}

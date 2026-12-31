@@ -171,6 +171,36 @@ final class EditHistory {
   private static BreakIterator characters(String text){
     BreakIterator b=BreakIterator.getCharacterInstance(Locale.FRANCE);b.setText(text);return b;
   }
+  // Each drag batch moves once. Use ICU boundaries so combining accents and emoji
+  // stay whole, without storing the surrounding text in the edit history.
+  static boolean moveCharacters(InputConnection ic,int steps){
+    if(steps==0)return true;
+    Frame f=null;
+    int offset=0;
+    try{
+      if(Build.VERSION.SDK_INT>=31){
+        SurroundingText s=ic.getSurroundingText(512,512,0);
+        if(s!=null&&s.getOffset()>=0){
+          f=frame(s.getText(),s.getSelectionStart(),s.getSelectionEnd());
+          if(f!=null)offset=s.getOffset();
+        }
+      }
+      if(f==null)f=read(ic);
+      if(f==null)return false;
+      boolean right=steps>0;
+      int at=right?f.hi:f.lo;
+      int count=Math.abs(steps)-(f.lo==f.hi?0:1);
+      BreakIterator chars=characters(f.text);
+      for(int i=0;i<count;i++){
+        int next=right?chars.following(at):chars.preceding(at);
+        if(next==BreakIterator.DONE)break;
+        at=next;
+      }
+      if(at==f.head&&f.lo==f.hi)return true;
+      int dest=offset+at;
+      return dest>=0&&ic.setSelection(dest,dest);
+    }catch(RuntimeException unavailable){return false;}
+  }
   private static int vertical(String text,int at,boolean down){
     int start=text.lastIndexOf('\n',at-1)+1;
     int next=text.indexOf('\n',at);

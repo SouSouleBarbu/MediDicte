@@ -77,6 +77,7 @@ public final class LocalCheck extends Instrumentation {
       AzertyExtrasCheck.run(this,out);
       TypeSuggestionsCheck.run(this,out);
       EditHistoryCheck.run(this,out);
+      CursorCheck.run(this,out);
       TypingExtrasCheck.run(this,out);
       FrenchSpacingCheck.run(this,out);
       NextWordCheck.run(this,out);
