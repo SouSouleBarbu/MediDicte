@@ -1,6 +1,6 @@
-# MédiDicte 0.5.9
+# MédiDicte 0.6.0
 
-Correction automatique des fautes de frappe.
+Correction grammaticale contextuelle.
 
 Cet instantané correspond à la variante générique Android ARM64. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

@@ -176,7 +176,8 @@ public class DictationService extends InputMethodService {
     tools=new EditPanel(this,typing);
     inputRoot.addView(tools,MATCH_PARENT,WRAP_CONTENT);
     if(typing.board.prefs.getBoolean("typedSuggestions",true)||
-        typing.board.prefs.getBoolean("autoCorrect",true))PersonalWords.prepare(this);
+        typing.board.prefs.getBoolean("autoCorrect",true)||
+        typing.board.prefs.getBoolean("autoGrammar",true))PersonalWords.prepare(this);
     displayBoard(!autoVoice());
     return inputRoot;
   }

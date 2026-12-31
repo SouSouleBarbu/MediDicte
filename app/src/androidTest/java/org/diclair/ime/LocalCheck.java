@@ -85,6 +85,9 @@ public final class LocalCheck extends Instrumentation {
       TypoFinal.run(this,out);
       TypoAudit.run(this,out);
       TypoEditorCheck.run(this,out);
+      GrammarBenchmark.run(this,out);
+      GrammarAudit.run(this,out);
+      GrammarEditorCheck.run(this,out);
       ContactNamesCheck.run(this,out);
       FieldModesCheck.run(this,out);
       ReplayCheck.run(this,out);

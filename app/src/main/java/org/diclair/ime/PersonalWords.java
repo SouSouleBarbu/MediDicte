@@ -30,6 +30,7 @@ final class PersonalWords {
     if(warmed)return;
     warmed=true;
     WORKER.execute(()->{
+      GrammarCorrector.prepare();
       try{Predictions.prepare(app);words(app);}catch(Exception ignored){}
       try{TypoCorrector.load(app.getAssets());}catch(Exception ignored){}
       try{TypeSuggestions.prepare(app);NameSuggestions.loadLexicon(app);}catch(Exception ignored){}

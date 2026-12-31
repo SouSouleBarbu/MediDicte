@@ -88,6 +88,8 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"Par exemple « je suis à » et « il a ». Continue à taper pour écrire « avec ». Retour arrière juste après l’accent restitue la lettre d’origine.",13,MUTED,false));
     option(controls,"Correction automatique","autoCorrect",true);
     controls.addView(label(this,"À l’espace ou à la ponctuation, corrige les fautes de frappe probables. Retour arrière rétablit le mot saisi. Les médicaments reconnus sont exclus.",13,MUTED,false));
+    option(controls,"Correction grammaticale","autoGrammar",true);
+    controls.addView(label(this,"À l’espace ou à la ponctuation, accorde le dernier mot avec les mots précédents. « Les patient » devient « les patients ». Retour arrière annule la correction.",13,MUTED,false));
     option(controls,"Suggestions à la frappe","typedSuggestions",true);
     controls.addView(label(this,"Les mots sont proposés au-dessus du clavier. Touche une proposition pour la choisir.",13,MUTED,false));
     space(controls,8);
@@ -122,7 +124,7 @@ public final class SetupActivity extends Activity {
       ctx.addView(label(this,"Contexte du glissement",18,INK,true));
       ctx.addView(label(this,"Ces aides réordonnent les suggestions sur le téléphone. Un point signale aussi un changement de premier choix.",13,MUTED,false));
       String[] aids={"Mots précédents","Contexte médical","Dernière dictée"};
-      String[] help={"Suites de deux ou trois mots. Nécessaire aux prédictions et aux accents automatiques.","Repère les indices cliniques et les prescriptions dans la phrase.","Favorise les mots déjà dictés dans ce champ pendant cinq minutes au maximum."};
+      String[] help={"Suites de deux ou trois mots. Nécessaire aux prédictions, à la grammaire et aux accents automatiques.","Repère les indices cliniques et les prescriptions dans la phrase.","Favorise les mots déjà dictés dans ce champ pendant cinq minutes au maximum."};
       for(int i=0;i<aids.length;i++){
         option(ctx,aids[i],SwipeContext.KEYS[i],SwipeContext.enabled(i));
         ctx.addView(label(this,help[i],13,MUTED,false));
