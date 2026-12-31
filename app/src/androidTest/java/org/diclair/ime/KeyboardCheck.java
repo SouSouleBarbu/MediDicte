@@ -48,6 +48,14 @@ final class KeyboardCheck extends DictationService {
   }
 
   private short[] recording;
+  private boolean unlocked = true;
+
+  @Override
+  boolean deviceReady() {
+    // All IME events here are simulated against an isolated editor and packaged PCM.
+    return unlocked;
+  }
+
   final CountDownLatch endOfSpeech = new CountDownLatch(1);
   final CountDownLatch stopPressed = new CountDownLatch(1);
 
@@ -90,7 +98,10 @@ final class KeyboardCheck extends DictationService {
             KeyboardCheck k = new KeyboardCheck(test.getTargetContext());
             instance.set(k);
             k.recording = pcm;
-            ((Button) k.field("primary").get(k)).performClick();
+            k.onWindowShown();
+            if (!"Terminer".contentEquals(((Button) k.field("primary").get(k)).getText()))
+              throw new AssertionError("No auto-start");
+            out.putString("autoStart", "PASS");
           } catch (Throwable e) {
             error.set(e);
           }
@@ -107,7 +118,7 @@ final class KeyboardCheck extends DictationService {
             if (!"Terminer".contentEquals(stop.getText()))
               throw new AssertionError("Recorder not running");
             if (k.editor.getEditable().length() != 0)
-              throw new AssertionError("Unexpected auto-insert");
+              throw new AssertionError("Committed before the stop action");
             String live = ((TextView) k.field("message").get(k)).getText().toString();
             if (!live.toLowerCase(Locale.FRENCH).contains("patient")
                 && !live.contains("examen")
@@ -123,20 +134,20 @@ final class KeyboardCheck extends DictationService {
           }
         });
     if (error.get() != null) throw new Exception(error.get());
-    CountDownLatch reviewed = new CountDownLatch(1);
+    CountDownLatch inserted = new CountDownLatch(1);
     Handler main = new Handler(Looper.getMainLooper());
     main.post(
         new Runnable() {
           public void run() {
             try {
-              Button insert = (Button) k.field("primary").get(k);
-              if (!"Insérer".contentEquals(insert.getText())) {
+              Button next = (Button) k.field("primary").get(k);
+              if (k.editor.getEditable().length() == 0) {
                 if (SystemClock.elapsedRealtime() - stopped > 30000)
-                  throw new AssertionError("No final review");
+                  throw new AssertionError("No automatic insertion");
                 main.postDelayed(this, 100);
                 return;
               }
-              String text = (String) k.field("draft").get(k);
+              String text = k.editor.getEditable().toString();
               out.putLong("final_ms", SystemClock.elapsedRealtime() - stopped);
               out.putString("continuous", text);
               String check = text.toLowerCase(Locale.FRENCH);
@@ -159,20 +170,24 @@ final class KeyboardCheck extends DictationService {
                 last = pos;
               }
               if (check.contains("non transcrit")) throw new AssertionError("Incomplete dictation");
-              if (k.editor.getEditable().length() != 0) throw new AssertionError("Auto-inserted");
-              k.capture(test, "longreview");
-              insert.performClick();
-              if (!text.contentEquals(k.editor.getEditable()))
-                throw new AssertionError("Incomplete insertion");
+              if (!"Nouvelle dictée".contentEquals(next.getText()))
+                throw new AssertionError("Microphone still open");
+              k.capture(test, "done");
+              k.onStartInput(k.info, true);
+              k.onStartInputView(k.info, true);
+              k.onWindowShown();
+              if (!"Nouvelle dictée".contentEquals(next.getText())
+                  || !text.contentEquals(k.editor.getEditable()))
+                throw new AssertionError("Editor restart reopened mic or changed text");
               out.putInt("insertedChars", text.length());
               out.putString("continuousInsertion", "PASS");
             } catch (Throwable t) {
               error.set(t);
             }
-            reviewed.countDown();
+            inserted.countDown();
           }
         });
-    if (!reviewed.await(35, TimeUnit.SECONDS)) throw new AssertionError("Review timeout");
+    if (!inserted.await(35, TimeUnit.SECONDS)) throw new AssertionError("Insertion timeout");
     if (error.get() != null) throw new Exception(error.get());
   }
 
@@ -202,41 +217,61 @@ final class KeyboardCheck extends DictationService {
     return f;
   }
 
-  private void previewSample(String sample) throws Exception {
-    field("target").set(this, editor);
-    Method ready = DictationService.class.getDeclaredMethod("preview", String.class, boolean.class);
-    ready.setAccessible(true);
-    ready.invoke(this, sample, false);
-  }
-
-  private void check(Instrumentation c, String transcript) throws Exception {
-    Button insert = (Button) field("primary").get(this);
-    if (!"Dicter".contentEquals(insert.getText()))
-      throw new AssertionError("Not ready: " + insert.getText());
+  private void check(Instrumentation c) throws Exception {
+    Button primary = (Button) field("primary").get(this);
+    Button cancel = (Button) field("secondary").get(this);
+    recording = new short[16000];
+    stopPressed.countDown();
+    if (!"Nouvelle dictée".contentEquals(primary.getText()))
+      throw new AssertionError("Recording before opening");
+    onWindowShown();
+    if (!"Terminer".contentEquals(primary.getText())) throw new AssertionError("Not recording");
     capture(c, "idle");
-    previewSample(transcript);
-    capture(c, "review");
-    ((Button) field("secondary").get(this)).performClick();
-    if (editor.getEditable().length() != 0) throw new AssertionError("Reject inserted text");
-    previewSample(transcript);
+    cancel.performClick();
+    onStartInputView(info, true);
+    onWindowShown();
+    if (!"Nouvelle dictée".contentEquals(primary.getText())) throw new AssertionError("Cancel");
+    primary.performClick();
+    if (!"Terminer".contentEquals(primary.getText())) throw new AssertionError("Manual retry");
     onUpdateSelection(0, 0, 1, 1, -1, -1);
-    if (!"Dicter".contentEquals(insert.getText())) throw new AssertionError("Moved cursor");
-    onUpdateSelection(1, 1, 0, 0, -1, -1);
-    previewSample(transcript);
-    if (!"Insérer".contentEquals(insert.getText())) throw new AssertionError("No insertion button");
-    insert.performClick();
-    if (!transcript.contentEquals(editor.getEditable())) throw new AssertionError("Commit failed");
+    if (!"Nouvelle dictée".contentEquals(primary.getText()))
+      throw new AssertionError("Moved cursor");
+    onWindowHidden();
+    onWindowShown();
+    onStartInput(info, false);
+    onStartInputView(info, false);
+    if (!"Terminer".contentEquals(primary.getText())) throw new AssertionError("Reopen");
+    onWindowHidden();
     info.inputType = 0x81;
     onStartInput(info, false);
-    if (!"Changer de clavier".contentEquals(insert.getText())) throw new AssertionError("Password");
+    onStartInputView(info, false);
+    onWindowShown();
+    if (!"Changer de clavier".contentEquals(primary.getText()))
+      throw new AssertionError("Password");
+    onWindowHidden();
+    info.inputType = 1;
+    info.initialSelEnd = 4;
+    onStartInput(info, false);
+    onStartInputView(info, false);
+    onWindowShown();
+    if (field("target").get(this) != null) throw new AssertionError("Selected range");
+    onWindowHidden();
+    info.initialSelEnd = 0;
+    unlocked = false;
+    onStartInput(info, false);
+    onStartInputView(info, false);
+    onWindowShown();
+    if (field("target").get(this) != null || editor.getEditable().length() != 0)
+      throw new AssertionError("Locked device or accidental insertion");
+    onWindowHidden();
   }
 
-  static void verify(Instrumentation i, String text) throws Exception {
+  static void verify(Instrumentation i) throws Exception {
     AtomicReference<Throwable> error = new AtomicReference<>();
     i.runOnMainSync(
         () -> {
           try {
-            new KeyboardCheck(i.getTargetContext()).check(i, text);
+            new KeyboardCheck(i.getTargetContext()).check(i);
           } catch (Throwable e) {
             error.set(e);
           }

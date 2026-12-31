@@ -74,7 +74,8 @@ public final class SetupActivity extends Activity {
     check.addView(
         label(
             this,
-            "Utilise une phrase fictive. Dicte, relis puis touche « Insérer ».",
+            "Le micro démarre à l’ouverture du clavier. Dicte une phrase fictive puis touche «"
+                + " Terminer ».",
             14,
             MUTED,
             false));
@@ -156,15 +157,25 @@ public final class SetupActivity extends Activity {
     root.addView(
         label(
             this,
-            "MédiDicte n’a pas accès à Internet. Le micro démarre quand tu touches « Dicter ». Seul"
-                + " le texte validé est transmis à l’application ouverte. Vérifie les termes, les"
+            "MédiDicte fonctionne hors ligne. Le micro démarre dès l’ouverture du clavier."
+                + " « Terminer » écrit dans le champ actif. Relis les termes, les"
                 + " doses, les unités et les négations. Utilise uniquement les outils autorisés par"
                 + " ton établissement.",
             14,
             MUTED,
             false));
     space(root, 14);
-    full(root, btn(this, getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + "  ·  Crédits et licences", false, v -> credits()), 50);
+    full(
+        root,
+        btn(
+            this,
+            getString(R.string.app_name)
+                + " "
+                + BuildConfig.VERSION_NAME
+                + "  ·  Crédits et licences",
+            false,
+            v -> credits()),
+        50);
     setContentView(scroll);
   }
 
@@ -243,7 +254,7 @@ public final class SetupActivity extends Activity {
     title.setText(ok ? "Prêt à dicter" : "Préparer la dictée");
     subtitle.setText(
         ok
-            ? "Français médical  ·  Dictée continue"
+            ? "Français médical  ·  Démarrage automatique"
             : "Configure ces trois éléments pour dicter en français.");
     check.setVisibility(ok ? View.VISIBLE : View.GONE);
     boolean busy = Models.importing >= 0;

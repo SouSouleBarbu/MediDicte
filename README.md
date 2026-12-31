@@ -2,17 +2,17 @@
 
 Clavier de dictée médicale en français pour Android 10 et versions ultérieures, processeurs ARM 64 bits. MédiDicte transcrit la voix sur le téléphone avec **UltiMed v2.1**. Le clavier fonctionne sans réseau, sans compte et sans abonnement.
 
-**[Télécharger MédiDicte 0.2.0](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-0.2.0.apk)** · [Versions et empreintes](https://github.com/SouSouleBarbu/MediDicte/releases) · [Modèle d’origine](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-UltiMed-v2.1-onnx) · [Crédits et licences](app/src/main/assets/NOTICE.txt)
+**[Télécharger MédiDicte 0.3.0](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/MediDicte-0.3.0.apk)** · [Versions et empreintes](https://github.com/SouSouleBarbu/MediDicte/releases) · [Modèle d’origine](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-UltiMed-v2.1-onnx) · [Crédits et licences](app/src/main/assets/NOTICE.txt)
 
-<img src="docs/clavier.png" width="390" alt="Clavier MédiDicte prêt à dicter hors ligne"> <img src="docs/dictee.png" width="390" alt="Aperçu de la dictée d’une observation fictive après une minute et vingt-six secondes">
+<img src="docs/clavier.png" width="390" alt="MédiDicte en écoute dès son ouverture"> <img src="docs/dictee.png" width="390" alt="Aperçu de la dictée d’une observation fictive après une minute et vingt-six secondes">
 
 ## Mise à jour
 
-Installer [MediDicte-0.2.0.apk](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-0.2.0.apk) par-dessus l’application existante. Le clavier s’appelle désormais **MédiDicte**. La signature Android a changé avec une preuve de rotation. Le modèle UltiMed déjà importé reste disponible.
+Installer [MediDicte-0.3.0.apk](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/MediDicte-0.3.0.apk) par-dessus l’application existante. Le modèle UltiMed déjà importé reste disponible. **Le micro démarre maintenant à l’ouverture du clavier** dans un champ compatible. Choisir le clavier habituel pour taper sans dicter.
 
 ## Première installation
 
-1. Télécharger [l’APK](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-0.2.0.apk) (26 Mo) et [le modèle UltiMed v2.1](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-UltiMed-v2.1.zip) (668 Mo). Prévoir 1,5 Go libres pendant l’installation. Vérifier les empreintes avec [SHA256SUMS.txt](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/SHA256SUMS.txt).
+1. Télécharger [l’APK](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/MediDicte-0.3.0.apk) (26 Mo) et [le modèle UltiMed v2.1](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-UltiMed-v2.1.zip) (668 Mo). Prévoir 1,5 Go libres pendant l’installation. Vérifier les empreintes avec [SHA256SUMS.txt](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/SHA256SUMS.txt).
 2. Installer l’APK signé. Ouvrir MédiDicte, toucher **Importer**, sélectionner le ZIP sans le décompresser puis attendre la vérification des quatre fichiers. Le ZIP téléchargé peut ensuite être supprimé.
 3. Autoriser le microphone et activer MédiDicte dans la liste des claviers. Il est possible de conserver son clavier habituel.
 4. Essayer une phrase fictive dans l’écran de MédiDicte avant toute utilisation. Si le clavier habituel apparaît, ouvrir le sélecteur de clavier Android et choisir **MédiDicte**.
@@ -20,17 +20,17 @@ Installer [MediDicte-0.2.0.apk](https://github.com/SouSouleBarbu/MediDicte/relea
 ## Dicter dans une application
 
 - Placer le curseur dans un champ de texte vide ou à la fin d’un paragraphe. Ouvrir le sélecteur de clavier Android, généralement au bas de l’écran. Sous Gboard, un appui long sur la barre d’espace peut aussi ouvrir la liste.
-- Toucher **Dicter** une fois, même pour une observation longue. Les pauses ne mettent pas fin à la dictée. Un aperçu des derniers passages apparaît au fil de la transcription. Le compteur affiche les minutes et les secondes.
-- Toucher **Terminer** à la fin de l’observation. Patienter pendant la transcription des derniers mots. Le texte complet est alors disponible pour relecture. Le faire défiler si nécessaire.
-- Relire le texte brut. Le surlignage attire l’attention sur certains nombres, unités et négations. Il ne valide pas les valeurs et ne change aucun mot. **Insérer** envoie le texte au champ actif. **Rejeter** efface le brouillon. Relire le résultat dans l’application de destination avant validation.
+- Choisir **MédiDicte**. Le micro démarre automatiquement. Le point rouge et le compteur indiquent que la prise est en cours. Les pauses ne mettent pas fin à la dictée. Les derniers passages apparaissent dans le clavier.
+- Toucher **Terminer**. Le micro s’arrête. Après transcription des derniers mots, l’observation est insérée en une seule fois dans le champ actif. Relire le résultat directement dans l’application avant de le valider. MédiDicte ne touche jamais au bouton d’envoi.
+- Toucher **Annuler** pendant l’écoute ou la transcription pour ne rien écrire. Après arrêt, le micro reste coupé. **Nouvelle dictée** permet de repartir sans fermer le clavier.
 - **Clavier** revient au clavier précédent. Un appui long ouvre le sélecteur. MédiDicte ne remplace pas le bouton micro propre à Gboard.
-- Les mots de passe et les champs non textuels sont exclus. Déplacer le curseur ou quitter le champ annule la dictée.
+- Le micro reste coupé dans les champs de mot de passe, les champs non textuels, sur un téléphone verrouillé et en cas de sélection de texte. Déplacer le curseur, quitter le champ, masquer le clavier ou éteindre l’écran annule la dictée.
 
 ## Dictée continue
 
 Il n’y a pas de durée fixe par prise. Le moteur travaille sur des fenêtres de 24 secondes au plus, simultanément à l’enregistrement. MédiDicte privilégie les pauses. En parole continue, deux fenêtres voisines partagent un peu d’audio autour de la coupure. Le clavier utilise les positions temporelles des mots pour assembler les passages. Il peut néanmoins se tromper à la jonction.
 
-Garder le champ ouvert et le clavier visible jusqu’à l’insertion. Le brouillon reste en mémoire uniquement. Si le microphone est interrompu ou si le téléphone accumule six passages en attente de traitement, MédiDicte arrête la prise, signale l’interruption et présente le texte disponible. L’application de destination peut aussi limiter la longueur du champ.
+Garder le champ ouvert et le clavier visible jusqu’à l’insertion. Le brouillon reste en mémoire uniquement. Si le microphone est interrompu ou si le téléphone accumule six passages en attente de traitement, MédiDicte arrête la prise et signale l’interruption. Si la dictée est interrompue ou le décodage échoue, le texte incomplet est abandonné. L’application de destination peut aussi limiter la longueur du champ.
 
 ## Confidentialité et limites
 
@@ -71,4 +71,4 @@ La commande de publication envoie le code source, prépare le brouillon et y joi
 
 Le module d’instrumentation est séparé de l’application. Préparer localement une voix fictive au format PCM signé 16 bits little-endian, mono, 16 kHz, sans en-tête, dans `app/src/androidTest/assets/medidicte-test.pcm`. Ce fichier de test est ignoré par Git. Employer une phrase fictive contenant « apixaban », « thrombose », « dyspnée », « créatininémie » et « cent vingt-cinq millimoles ». Ne jamais employer de données patient.
 
-Compiler `assembleReleaseAndroidTest` avec la même signature que l’application de test. Sur un appareil de développement où le modèle a été importé, installer les deux APK puis exécuter `adb shell am instrument -w org.diclair.ime.test/org.diclair.ime.LocalCheck`. Pour le test de dictée continue, ajouter avant compilation un deuxième fichier de synthèse nommé `observation.pcm` dans le même dossier. Prévoir 70 à 100 secondes de voix et les repères vérifiés par `KeyboardCheck.verifyContinuous`. Le test reproduit la lecture en temps réel, vérifie l’ordre des repères, la restitution du dernier passage, la relecture et l’insertion dans un éditeur isolé. Les tests ne sollicitent pas le micro et ne constituent pas une évaluation clinique.
+Compiler `assembleReleaseAndroidTest` avec la même signature que l’application de test. Sur un appareil de développement où le modèle a été importé, installer les deux APK puis exécuter `adb shell am instrument -w org.diclair.ime.test/org.diclair.ime.LocalCheck`. Pour le test de dictée continue, ajouter avant compilation un deuxième fichier de synthèse nommé `observation.pcm` dans le même dossier. Prévoir 70 à 100 secondes de voix et les repères vérifiés par `KeyboardCheck.verifyContinuous`. Le test reproduit la lecture en temps réel, vérifie l’ordre des repères, la restitution du dernier passage, le démarrage automatique, l’annulation et l’insertion directe dans un éditeur isolé. Les tests ne sollicitent pas le micro et ne constituent pas une évaluation clinique.

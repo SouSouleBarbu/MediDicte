@@ -58,8 +58,8 @@ public final class LocalCheck extends Instrumentation {
                 "apixaban", "thrombose", "dyspnée", "créatininémie", "125", "millimoles"
               }) if (!lower.contains(term)) throw new AssertionError(term);
           if (!e.transcribe(new short[16000], 16000).isEmpty()) throw new AssertionError("silence");
-          KeyboardCheck.verify(this, s);
-          out.putString("insertRejectPasswordAndCursor", "PASS");
+          KeyboardCheck.verify(this);
+          out.putString("cancelPasswordSelectionLockAndCursor", "PASS");
         }
       }
       if (Arrays.asList(getContext().getAssets().list("")).contains("observation.pcm")) {

@@ -4,20 +4,19 @@ import static android.view.ViewGroup.LayoutParams.*;
 import static org.diclair.ime.Ui.*;
 
 import android.Manifest;
+import android.app.KeyguardManager;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.inputmethodservice.InputMethodService;
 import android.media.*;
 import android.os.*;
-import android.text.*;
-import android.text.style.*;
+import android.text.TextUtils;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.*;
 
 public class DictationService extends InputMethodService {
   enum Phase {
@@ -25,8 +24,7 @@ public class DictationService extends InputMethodService {
     LOCKED,
     SETUP,
     RECORD,
-    WAIT,
-    REVIEW
+    WAIT
   }
 
   private Phase phase = Phase.IDLE;
@@ -36,7 +34,7 @@ public class DictationService extends InputMethodService {
   private Button primary, secondary;
   private Space actionGap;
   private Meter meter;
-  private String draft = "";
+  private boolean windowVisible, opened, finishRequested;
   private volatile long generation;
   private volatile boolean stopping;
   private StringBuilder observation = new StringBuilder();
@@ -69,6 +67,31 @@ public class DictationService extends InputMethodService {
         c.drawLine(step * (i + .5f), mid - h, step * (i + .5f), mid + h, paint);
       }
     }
+  }
+
+  private final BroadcastReceiver screenOff =
+      new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+          if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+            discard();
+            if (panel != null) reset();
+          }
+        }
+      };
+
+  @Override
+  public void onCreate() {
+    super.onCreate();
+    IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+    if (Build.VERSION.SDK_INT >= 33)
+      registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(screenOff, filter);
+  }
+
+  boolean deviceReady() {
+    return getSystemService(PowerManager.class).isInteractive()
+        && !getSystemService(KeyguardManager.class).isDeviceLocked();
   }
 
   @Override
@@ -124,7 +147,7 @@ public class DictationService extends InputMethodService {
               discard();
               reset();
             });
-    primary = btn(this, "Dicter", true, v -> handle());
+    primary = btn(this, "Nouvelle dictée", true, v -> handle());
     flex(action, secondary, 56, 1);
     actionGap = new Space(this);
     action.addView(actionGap, dp(this, 6), 1);
@@ -148,6 +171,7 @@ public class DictationService extends InputMethodService {
     super.onStartInputView(info, restarting);
     active = true;
     if (target == null) reset();
+    autoStartOnce();
   }
 
   @Override
@@ -178,6 +202,8 @@ public class DictationService extends InputMethodService {
 
   @Override
   public void onWindowHidden() {
+    windowVisible = false;
+    opened = false;
     active = false;
     discard();
     super.onWindowHidden();
@@ -186,14 +212,23 @@ public class DictationService extends InputMethodService {
   @Override
   public void onWindowShown() {
     super.onWindowShown();
-    active = true;
-    if (panel != null && target == null) reset();
+    windowVisible = true;
+    autoStartOnce();
+  }
+
+  // Android can report these callbacks in either order and may restart input after commitText.
+  // Only reopening the keyboard arms another automatic recording.
+  private void autoStartOnce() {
+    if (!active || !windowVisible || opened || panel == null) return;
+    opened = true;
+    if (phase == Phase.IDLE && target == null) record();
   }
 
   @Override
   public void onDestroy() {
     active = false;
     discard();
+    unregisterReceiver(screenOff);
     Models.WORKER.execute(Models::unload);
     super.onDestroy();
   }
@@ -202,7 +237,7 @@ public class DictationService extends InputMethodService {
     generation++;
     stopping = true;
     target = null;
-    draft = "";
+    finishRequested = false;
     observation = new StringBuilder();
     missing = false;
     if (message != null) message.setText("");
@@ -217,7 +252,7 @@ public class DictationService extends InputMethodService {
   private void reset() {
     if (panel == null) return;
     EditorInfo info = getCurrentInputEditorInfo();
-    if (info == null || Review.protectedField(info.inputType)) {
+    if (info == null || EditorRules.protectedField(info.inputType)) {
       show(
           Phase.LOCKED,
           "Dictée indisponible dans ce champ.",
@@ -230,38 +265,30 @@ public class DictationService extends InputMethodService {
           "Configuration nécessaire",
           "Configurer");
     } else {
-      show(
-          Phase.IDLE,
-          "Dicte ton observation à ton rythme.",
-          "Français médical  ·  Dictée continue",
-          "Dicter");
+      show(Phase.IDLE, "Micro coupé", "Français médical  ·  Hors ligne", "Nouvelle dictée");
     }
   }
 
   private void show(Phase next, CharSequence body, String hint, String action) {
     phase = next;
-    boolean rec = next == Phase.RECORD, review = next == Phase.REVIEW;
+    boolean rec = next == Phase.RECORD;
     boolean busy = next == Phase.WAIT;
     panel.setKeepScreenOn(rec || busy);
-    badge.setText(rec ? "●  00:00" : review ? "Relecture" : busy ? "UltiMed" : "Hors ligne");
+    badge.setText(rec ? "●  00:00" : busy ? "Transcription" : "Hors ligne");
     badge.setTextColor(rec ? RED : JADE);
     int height = getResources().getConfiguration().screenHeightDp;
-    int box =
-        review
-            ? Math.min(184, Math.round(height * .25f))
-            : Math.min(rec ? 94 : 134, Math.round(height * .19f));
+    int box = Math.min(rec ? 94 : 80, Math.round(height * .19f));
     ViewGroup.LayoutParams lp = scroll.getLayoutParams();
     lp.height = dp(this, Math.max(76, box));
     scroll.setLayoutParams(lp);
-    message.setGravity(review ? Gravity.START | Gravity.TOP : Gravity.CENTER);
+    message.setGravity(Gravity.CENTER);
     message.setText(body);
     scroll.scrollTo(0, 0);
     meter.setVisibility(rec ? View.VISIBLE : View.GONE);
     detail.setText(hint);
-    detail.setTextColor(review ? WARM : MUTED);
-    secondary.setVisibility(rec || review || busy ? View.VISIBLE : View.GONE);
+    detail.setTextColor(MUTED);
+    secondary.setVisibility(rec || busy ? View.VISIBLE : View.GONE);
     actionGap.setVisibility(secondary.getVisibility() == View.VISIBLE ? View.INVISIBLE : View.GONE);
-    secondary.setText(review ? "Rejeter" : "Annuler");
     primary.setEnabled(!busy);
     primary.setText(action);
     tint(primary, rec ? RED : busy ? PALE : JADE, busy ? MUTED : WHITE);
@@ -294,27 +321,9 @@ public class DictationService extends InputMethodService {
         record();
         break;
       case RECORD:
+        finishRequested = true;
         stopping = true;
         waitForResult();
-        break;
-      case REVIEW:
-        if (!active
-            || target == null
-            || getCurrentInputConnection() != target
-            || start != atStart
-            || end != atEnd) {
-          fail("Champ modifié. Recommence la dictée.");
-          return;
-        }
-        InputConnection connection = target;
-        CharSequence last = connection.getTextBeforeCursor(1, 0);
-        if (target != connection) return;
-        String value = Review.insertion(last, draft);
-        if (connection.commitText(value, 1)) {
-          discard();
-          reset();
-          detail.setText("Texte inséré");
-        } else fail("Insertion refusée par l’application.");
         break;
       default:
         break;
@@ -338,8 +347,18 @@ public class DictationService extends InputMethodService {
   }
 
   private void record() {
-    if (!active || !permitted()) {
+    EditorInfo field = getCurrentInputEditorInfo();
+    if (!active
+        || !windowVisible
+        || !permitted()
+        || field == null
+        || EditorRules.protectedField(field.inputType)
+        || !Models.ready(this)) {
       reset();
+      return;
+    }
+    if (!deviceReady()) {
+      detail.setText("Déverrouille le téléphone pour dicter.");
       return;
     }
     if (start != end) {
@@ -351,12 +370,17 @@ public class DictationService extends InputMethodService {
       fail("Champ de texte indisponible.");
       return;
     }
+    if (!TextUtils.isEmpty(target.getSelectedText(0))) {
+      fail("Désélectionne le texte pour éviter de l’écraser.");
+      return;
+    }
+    if (target == null || !active) return;
     atStart = start;
     atEnd = end;
     long id = ++generation;
     stopping = false;
     Arrays.fill(meter.points, 0);
-    show(Phase.RECORD, "Je t’écoute…", "Touche « Terminer » à la fin de la dictée", "Terminer");
+    show(Phase.RECORD, "Je t’écoute…", "« Terminer » écrit directement dans le champ.", "Terminer");
     Thread t = new Thread(() -> capture(id), "MediDicte-micro");
     t.start();
   }
@@ -475,9 +499,11 @@ public class DictationService extends InputMethodService {
                                 : "Aucune voix détectée. Réessaie.");
                     return;
                   }
-                  preview(observation.toString(), missing || reason != null);
-                  observation.setLength(0);
-                  if (reason != null && !missing) detail.setText(reason);
+                  if (!finishRequested || reason != null || missing) {
+                    fail("Dictée interrompue ou incomplète. Aucun texte inséré.");
+                    return;
+                  }
+                  insertResult(observation.toString());
                 }));
   }
 
@@ -517,7 +543,7 @@ public class DictationService extends InputMethodService {
 
   private void showTail() {
     int n = observation.length();
-    // Display just the most recent text while recording. The review contains all of it.
+    // The preview is bounded. The editor receives the full transcript once at the end.
     message.setGravity(Gravity.START | Gravity.TOP);
     message.setText(n > 650 ? "… " + observation.substring(n - 650) : observation.toString());
     long id = generation;
@@ -528,26 +554,42 @@ public class DictationService extends InputMethodService {
         });
   }
 
-  private void preview(String text, boolean interrupted) {
-    if (text.isEmpty()) {
-      fail("Aucune parole reconnue. Réessaie.");
+  private boolean sameEditor(InputConnection connection, long id) {
+    EditorInfo field = getCurrentInputEditorInfo();
+    return active
+        && windowVisible
+        && generation == id
+        && target == connection
+        && connection != null
+        && getCurrentInputConnection() == connection
+        && field != null
+        && !EditorRules.protectedField(field.inputType)
+        && start == atStart
+        && end == atEnd
+        && start == end
+        && deviceReady();
+  }
+
+  private void insertResult(String text) {
+    long id = generation;
+    InputConnection connection = target;
+    if (!finishRequested || phase != Phase.WAIT || text.isEmpty() || !sameEditor(connection, id)) {
+      fail("Champ indisponible. Aucun texte inséré.");
       return;
     }
-    draft = text;
-    SpannableString view = new SpannableString(draft);
-    Matcher m = Review.VALUES.matcher(draft);
-    while (m.find())
-      view.setSpan(
-          new BackgroundColorSpan(0xFFFFE6A9),
-          m.start(),
-          m.end(),
-          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    show(
-        Phase.REVIEW,
-        view,
-        interrupted
-            ? "Dictée incomplète. Vérifie les passages manquants."
-            : "Vérifie termes, chiffres, unités et négations.",
-        "Insérer");
+    CharSequence before = connection.getTextBeforeCursor(1, 0);
+    CharSequence selected = connection.getSelectedText(0);
+    if (id != generation) return;
+    if (!sameEditor(connection, id) || !TextUtils.isEmpty(selected)) {
+      fail("Champ modifié. Aucun texte inséré.");
+      return;
+    }
+    // Consume this session before the editor can synchronously signal a selection change.
+    discard();
+    reset();
+    if (connection.commitText(EditorRules.insertion(before, text), 1)) {
+      message.setText("Texte inséré");
+      detail.setText("Relis le texte dans ton application.");
+    } else fail("Insertion refusée par l’application.");
   }
 }

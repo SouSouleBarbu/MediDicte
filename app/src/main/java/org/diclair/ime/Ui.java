@@ -16,8 +16,7 @@ final class Ui {
       JADE = 0xFF006E64,
       PALE = 0xFFD9EFEB,
       WHITE = Color.WHITE,
-      RED = 0xFFAC323D,
-      WARM = 0xFF855411;
+      RED = 0xFFAC323D;
 
   static int dp(Context c, int v) {
     return Math.round(v * c.getResources().getDisplayMetrics().density);
