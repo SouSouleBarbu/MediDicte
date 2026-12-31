@@ -61,7 +61,7 @@ final class ImeLayout extends LinearLayout {
     if(bottom!=getPaddingBottom()||left!=getPaddingLeft()||right!=getPaddingRight()){
       if(board.navigationHeight!=bottom){
         board.navigationHeight=bottom;
-        board.requestLayout();
+        for(int i=1;i<getChildCount();i++)getChildAt(i).requestLayout();
       }
       setPadding(left,0,right,bottom);
     }

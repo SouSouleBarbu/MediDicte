@@ -1,0 +1,288 @@
+package org.diclair.ime;
+
+import android.icu.text.BreakIterator;
+import android.os.Build;
+import android.text.Editable;
+import android.text.Selection;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.SurroundingText;
+import java.util.ArrayDeque;
+import java.util.Locale;
+
+/** Volatile, strictly local to a single input session. No editor or clipboard data goes to disk. */
+final class EditHistory {
+  private static final int LIMIT=65536, STEPS=48;
+  private final ArrayDeque<Step> past=new ArrayDeque<>(),future=new ArrayDeque<>();
+  private InputConnection owner;
+  private int generation;
+  private boolean extend;
+  private Frame swipe;
+  private int swipeStart,swipeEnd;
+  private boolean swipeArmed;
+
+  static final class Mark {
+    private final Frame state;
+    private final int generation;
+    private Mark(Frame state,int generation){this.state=state;this.generation=generation;}
+  }
+  private static final class Frame {
+    final String text;
+    final int anchor,head,lo,hi;
+    Frame(String s,int a,int h){
+      text=s;anchor=a;head=h;lo=Math.min(a,h);hi=Math.max(a,h);
+    }
+    boolean range(int a,int b){return lo==Math.min(a,b)&&hi==Math.max(a,b);}
+  }
+  private static final class Step {
+    final Frame before,after;
+    final int start,tail;
+    Step(Frame before,Frame after,int start,int tail){
+      this.before=before;this.after=after;this.start=start;this.tail=tail;
+    }
+  }
+
+  void reset(){
+    generation++;past.clear();future.clear();owner=null;swipe=null;extend=false;swipeArmed=false;
+  }
+  private void bind(InputConnection ic){
+    if(owner!=ic){reset();owner=ic;}
+  }
+  boolean canUndo(){return !past.isEmpty();}
+  boolean canRedo(){return !future.isEmpty();}
+  boolean selecting(){return extend;}
+  boolean swiping(){return swipe!=null;}
+  void stopSelecting(){extend=false;}
+
+  private static boolean boundary(String s,int i){
+    return i>=0&&i<=s.length()&&(i==0||i==s.length()
+        ||!Character.isLowSurrogate(s.charAt(i))||!Character.isHighSurrogate(s.charAt(i-1)));
+  }
+  private static Frame frame(CharSequence value,int a,int b){
+    if(value==null||value.length()>LIMIT)return null;
+    String s=value.toString();
+    return boundary(s,a)&&boundary(s,b)?new Frame(s,a,b):null;
+  }
+  // Selection updates from InputMethodService can lag a commit. Prefer one synchronous
+  // snapshot with absolute positions; never infer offsets from a truncated prefix.
+  private static Frame read(InputConnection ic){
+    if(ic==null)return null;
+    try{
+      ExtractedTextRequest req=new ExtractedTextRequest();
+      req.hintMaxChars=LIMIT+1;
+      ExtractedText e=ic.getExtractedText(req,0);
+      if(e!=null&&e.text!=null&&e.startOffset==0&&e.partialStartOffset<=0&&e.partialEndOffset<=0)
+        return frame(e.text,e.selectionStart,e.selectionEnd);
+      if(ic instanceof BaseInputConnection){
+        Editable ed=((BaseInputConnection)ic).getEditable();
+        if(ed!=null)return frame(ed,Selection.getSelectionStart(ed),Selection.getSelectionEnd(ed));
+      }
+      if(Build.VERSION.SDK_INT>=31){
+        SurroundingText s=ic.getSurroundingText(LIMIT+1,LIMIT+1,0);
+        if(s!=null&&s.getOffset()==0)
+          return frame(s.getText(),s.getSelectionStart(),s.getSelectionEnd());
+      }
+    }catch(RuntimeException ignored){/* Editor already disconnected. */}
+    return null;
+  }
+
+  Mark before(InputConnection ic,int from,int to){
+    bind(ic);swipe=null;extend=false;
+    Frame state=read(ic);
+    if(state==null){reset();return null;}
+    return new Mark(state,generation);
+  }
+  void record(InputConnection ic,Mark mark){
+    if(mark==null||mark.generation!=generation||owner!=ic)return;
+    Frame a=mark.state,b=read(ic);
+    if(b==null){reset();return;}
+    if(a.text.equals(b.text))return;
+    // All operations change the current selection or text immediately to its left.
+    // Refuse to memorize arbitrary editor-side replacements elsewhere in the field.
+    int tail=a.text.length()-a.hi;
+    int end=b.text.length()-tail;
+    if(!boundary(b.text,end)||!a.text.regionMatches(a.hi,b.text,end,tail)){
+      reset();return;
+    }
+    int p=0,limit=Math.min(a.lo,end);
+    while(p<limit&&a.text.charAt(p)==b.text.charAt(p))p++;
+    while(p>0&&(!boundary(a.text,p)||!boundary(b.text,p)))p--;
+    if(!past.isEmpty()&&!past.peekLast().after.text.equals(a.text))past.clear();
+    future.clear();
+    if(past.size()==STEPS)past.removeFirst();
+    past.addLast(new Step(a,b,p,tail));
+    extend=false;
+  }
+
+  boolean undo(InputConnection ic){return replay(ic,false);}
+  boolean redo(InputConnection ic){return replay(ic,true);}
+  private boolean replay(InputConnection ic,boolean redo){
+    if(ic==null||ic!=owner||swipe!=null)return false;
+    ArrayDeque<Step> source=redo?future:past,target=redo?past:future;
+    Step op=source.peekLast();
+    if(op==null)return false;
+    Frame expected=redo?op.before:op.after,dest=redo?op.after:op.before;
+    Frame current=read(ic);
+    if(current==null||!current.text.equals(expected.text)){reset();return false;}
+    int stop=expected.text.length()-op.tail;
+    String replacement=dest.text.substring(op.start,dest.text.length()-op.tail);
+    int serial=generation;
+    boolean success=apply(ic,current,op.start,stop,replacement,dest.anchor,dest.head,dest.text);
+    if(serial!=generation||owner!=ic)return false;
+    if(!success){reset();return false;}
+    source.removeLast();target.addLast(op);extend=false;
+    return true;
+  }
+
+  // Never send a replacement without observing the exact selection and original text.
+  // Edit only the changed range to preserve spans and editor metadata elsewhere.
+  private boolean apply(InputConnection ic,Frame current,int from,int to,String replacement,
+      int finalAnchor,int finalHead,String expected){
+    int serial=generation;
+    try{
+      ic.beginBatchEdit();
+      try{
+        ic.finishComposingText();
+        if(owner!=ic||generation!=serial||!ic.setSelection(from,to))return false;
+        Frame selected=read(ic);
+        if(selected==null||owner!=ic||generation!=serial||!selected.range(from,to)
+            ||!selected.text.equals(current.text))return false;
+        if(!ic.commitText(replacement,1)){
+          if(owner==ic&&serial==generation)ic.setSelection(current.anchor,current.head);
+          return false;
+        }
+        if(owner!=ic||serial!=generation)return false;
+        if(finalAnchor!=from+replacement.length()||finalHead!=finalAnchor)
+          ic.setSelection(finalAnchor,finalHead);
+      }finally{ic.endBatchEdit();}
+      Frame check=read(ic);
+      return owner==ic&&serial==generation&&check!=null&&check.text.equals(expected);
+    }catch(RuntimeException ignored){return false;}
+  }
+
+  private static BreakIterator characters(String text){
+    BreakIterator b=BreakIterator.getCharacterInstance(Locale.FRANCE);b.setText(text);return b;
+  }
+  private static int vertical(String text,int at,boolean down){
+    int start=text.lastIndexOf('\n',at-1)+1;
+    int next=text.indexOf('\n',at);
+    if(down&&next<0)return text.length();
+    if(!down&&start==0)return 0;
+    int dest=down?next+1:text.lastIndexOf('\n',start-2)+1;
+    int stop=down?text.indexOf('\n',dest):start-1;
+    if(stop<0)stop=text.length();
+    if(stop>dest&&text.charAt(stop-1)=='\r')stop--;
+    BreakIterator b=characters(text);
+    for(int p=start;p<at&&dest<stop;){
+      p=b.following(p);
+      dest=Math.min(stop,b.following(dest));
+      if(p==BreakIterator.DONE||dest==BreakIterator.DONE)return stop;
+    }
+    return dest;
+  }
+  boolean action(InputConnection ic,String key,int from,int to){
+    if(ic==null)return false;
+    bind(ic);
+    if(swipe!=null)return false;
+    Frame f=read(ic);
+    if(f==null)return false;
+    try{
+      int next=f.head;
+      switch(key){
+        case "select":extend=!extend;return true;
+        case "all":extend=false;return ic.setSelection(0,f.text.length());
+        case "copy":
+          return f.lo!=f.hi&&ic.performContextMenuAction(android.R.id.copy);
+        case "cut":
+          if(f.lo==f.hi)return false;
+          Mark mark=new Mark(f,generation);
+          if(!ic.performContextMenuAction(android.R.id.cut))return false;
+          record(ic,mark);extend=false;return true;
+        case "home":next=0;break;
+        case "end":next=f.text.length();break;
+        case "left":
+          if(!extend&&f.lo!=f.hi)next=f.lo;
+          else if(f.head>0)next=characters(f.text).preceding(f.head);
+          break;
+        case "right":
+          if(!extend&&f.lo!=f.hi)next=f.hi;
+          else if(f.head<f.text.length())next=characters(f.text).following(f.head);
+          break;
+        case "up":next=vertical(f.text,f.head,false);break;
+        case "down":next=vertical(f.text,f.head,true);break;
+        default:return false;
+      }
+      return next>=0&&ic.setSelection(extend?f.anchor:next,next);
+    }catch(RuntimeException ignored){return false;}
+  }
+
+  private static boolean space(int cp){return Character.isWhitespace(cp)||Character.isSpaceChar(cp);}
+  private static boolean word(int cp){return Character.isLetterOrDigit(cp)||cp=='_';}
+  private static int previous(String s,int end,BreakIterator b){
+    int i=end;
+    while(i>0){
+      int p=b.preceding(i),cp=s.codePointAt(p);
+      if(cp=='\r'||cp=='\n')return i==end?p:i;
+      if(!space(cp))break;
+      i=p;
+    }
+    if(i==0)return 0;
+    int p=b.preceding(i);
+    while(p>=0&&".,;:!?…»)]}".indexOf(s.codePointAt(p))>=0){
+      i=p;p=i>0?b.preceding(i):-1;
+    }
+    if(p<0)return 0;
+    if(!word(s.codePointAt(p)))return i==end||!space(s.codePointAt(p))?p:i;
+    i=p;
+    while(i>0){
+      p=b.preceding(i);
+      int cp=s.codePointAt(p);
+      if(word(cp)){i=p;continue;}
+      if(p>0&&"’'-".indexOf(cp)>=0){
+        int left=b.preceding(p);
+        if(word(s.codePointAt(left))){i=left;continue;}
+      }
+      break;
+    }
+    return i;
+  }
+  boolean preview(InputConnection ic,int from,int to,int words){
+    if(ic==null)return false;
+    bind(ic);
+    Frame f=read(ic);
+    if(f==null){swipe=null;return false;}
+    if(swipe==null){
+      swipe=f;swipeStart=f.lo;swipeEnd=f.hi;extend=false;
+    }else if(!f.text.equals(swipe.text)||!f.range(swipeStart,swipeEnd)){
+      swipe=null;return false;
+    }
+    int p=swipe.lo;
+    int count=words-(swipe.lo==swipe.hi?0:1);
+    BreakIterator b=characters(swipe.text);
+    for(int j=0;j<count&&p>0;j++)p=previous(swipe.text,p,b);
+    int start=words>0?p:swipe.anchor,end=words>0?swipe.hi:swipe.head;
+    try{
+      if(!ic.setSelection(start,end)){swipe=null;return false;}
+      swipeStart=start;swipeEnd=end;swipeArmed=words>0;
+      return true;
+    }catch(RuntimeException ignored){swipe=null;return false;}
+  }
+  boolean finishSwipe(InputConnection ic,boolean commit){
+    Frame original=swipe;
+    swipe=null;
+    if(original==null||ic==null||owner!=ic)return false;
+    Frame f=read(ic);
+    if(f==null||!f.text.equals(original.text)||!f.range(swipeStart,swipeEnd))return false;
+    if(!commit||!swipeArmed||f.lo==f.hi){
+      try{return ic.setSelection(original.anchor,original.head);}
+      catch(RuntimeException ignored){return false;}
+    }
+    Mark mark=new Mark(original,generation);
+    String expected=f.text.substring(0,f.lo)+f.text.substring(f.hi);
+    if(!apply(ic,f,f.lo,f.hi,"",f.lo,f.lo,expected))return false;
+    record(ic,mark);
+    return true;
+  }
+}

@@ -35,6 +35,7 @@ final class Glide {
       if(!tmp.renameTo(file))throw new IOException("Copie du modèle impossible");
     }
     if(!load(home.getPath()))throw new IOException("Moteur de glissement indisponible");
+    ContactGlide.prepare(new File(home,"lex.tsv"));
     model=new SwipeModel(home, Glide::candidates);
     return model;
   }
@@ -65,16 +66,20 @@ final class Glide {
     return rank(pool(c.getApplicationContext(),points,pixel? SwipeModel.Profile.PIXEL:SwipeModel.Profile.SAMSUNG),null).words;
   }
 
-  interface Callback {void done(String[] choices,boolean warning,String[] spokenMatches);}
+  interface Callback {void done(String[] choices,boolean warning,String[] spokenMatches,String contact);}
 
-  static void run(Context c,float[] points,boolean calibrated,SwipeContext.Hint hint,boolean captureMatches,Callback callback) {
+  static void run(Context c,float[] points,boolean calibrated,SwipeContext.Hint hint,boolean captureMatches,boolean contacts,Callback callback) {
     Context app=c.getApplicationContext();
     worker.execute(()->{
       SwipeModel.Result result;
       String[] matches=new String[0];
+      String extra="";
       try {
         SwipeModel.Pool p=pool(app,points,profile(calibrated));
         result=rank(p,hint);
+        if(contacts)try{
+          extra=ContactGlide.candidate(points,ContactNames.current(app),result.words);
+        }catch(RuntimeException ignored){extra="";}
         if(captureMatches)matches=TraceContext.matches(hint,p.words);
       }
       catch(IOException|RuntimeException|LinkageError|OutOfMemoryError ignored) {
@@ -82,7 +87,8 @@ final class Glide {
       } finally { Arrays.fill(points,0); }
       SwipeModel.Result safe=result;
       String[] matched=matches;
-      ui.post(()->callback.done(safe.words,safe.warning,matched));
+      String optional=extra;
+      ui.post(()->callback.done(safe.words,safe.warning,matched,optional));
     });
   }
 }

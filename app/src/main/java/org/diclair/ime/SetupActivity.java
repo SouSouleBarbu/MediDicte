@@ -24,6 +24,13 @@ public final class SetupActivity extends Activity {
   private LinearLayout check, modelLinks;
   private InputMethodManager keyboard;
   private EditText sample;
+  private Switch clipControl,contactControl;
+  private TextView contactStatus;
+  private boolean syncingContacts;
+  private final SharedPreferences.OnSharedPreferenceChangeListener clipSetting=(prefs,key)->{
+    if(ClipHistory.ENABLED.equals(key)&&clipControl!=null)
+      clipControl.setChecked(prefs.getBoolean(key,false));
+  };
   private final Runnable tick = this::refresh;
   private boolean asked;
 
@@ -69,11 +76,40 @@ public final class SetupActivity extends Activity {
     space(root, 18);
     LinearLayout controls=col(this);controls.setBackground(bg(this,WHITE,22));pad(controls,16,12);
     controls.addView(label(this,"Clavier AZERTY",18,INK,true));
-    controls.addView(label(this,"Chiffres visibles  ·  Symboles par appui de 200 ms",13,MUTED,false));
+    controls.addView(label(this,"Chiffres visibles  ·  Accents et symboles en 200 ms",13,MUTED,false));
     option(controls,"Dicter dès l’ouverture","auto",false);
+    option(controls,"Majuscules automatiques","autoCaps",true);
+    controls.addView(label(this,"Au début des phrases, en frappe et en glissement. La dictée et les textes collés restent inchangés.",13,MUTED,false));
+    option(controls,"Suggestions à la frappe","typedSuggestions",true);
+    controls.addView(label(this,"Les mots sont proposés au-dessus du clavier. Touche une proposition pour la choisir.",13,MUTED,false));
+    space(controls,8);
+    full(controls,btn(this,"Dictionnaire personnel",false,v->startActivity(new Intent(this,WordsActivity.class))),46);
+    option(controls,"Majuscules des noms propres","nameCaps",true);
+    controls.addView(label(this,"Majuscule aux prénoms et noms reconnus en fin de mot ou par glissement. Les homonymes dépendent du contexte.",13,MUTED,false));
+    contactControl=new Switch(this);
+    contactControl.setText("Noms de mes contacts");
+    contactControl.setTextColor(INK);contactControl.setTextSize(15);
+    contactControl.setMinHeight(dp(this,48));contactControl.setSwitchPadding(dp(this,8));
+    controls.addView(contactControl,MATCH_PARENT,WRAP_CONTENT);
+    contactStatus=label(this,"",13,MUTED,false);controls.addView(contactStatus);
+    contactControl.setOnCheckedChangeListener((contactSwitch,on)->{
+      if(syncingContacts)return;
+      if(on&&checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+        syncContacts();
+        requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},54);
+      }else setContacts(on);
+    });
+    controls.addView(label(this,"Les noms et prénoms servent aux suggestions, en mémoire sur ce téléphone. MédiDicte ne demande ni numéros ni adresses dans sa requête au carnet.",13,MUTED,false));
     controls.addView(label(this,"Glissement · Un point sur la suggestion indique une hésitation du moteur.",13,MUTED,false));
     option(controls,"Élargir les marges latérales","wide",false);
     root.addView(controls);space(root,12);
+    LinearLayout clipboard=col(this);clipboard.setBackground(bg(this,WHITE,22));pad(clipboard,16,12);
+    clipboard.addView(label(this,"Presse-papiers",18,INK,true));
+    option(clipboard,"Conserver mes prochaines copies",ClipHistory.ENABLED,false);
+    clipboard.addView(label(this,"Historique chiffré sur ce téléphone jusqu’à suppression manuelle, sans export. Les textes copiés peuvent être privés. Désactiver arrête les nouvelles copies et conserve les anciennes.",13,MUTED,false));
+    space(clipboard,8);
+    clipboard.addView(label(this,"Dans le clavier, touche le presse-papiers pour consulter ou supprimer des copies. Maintiens 200 ms pour coller la dernière copie Android.",13,MUTED,false));
+    root.addView(clipboard);space(root,12);
       LinearLayout ctx=col(this);ctx.setBackground(bg(this,WHITE,22));pad(ctx,16,12);
       ctx.addView(label(this,"Contexte du glissement",18,INK,true));
       ctx.addView(label(this,"Ces aides réordonnent les suggestions sur le téléphone. Un point signale aussi un changement de premier choix.",13,MUTED,false));
@@ -111,10 +147,10 @@ public final class SetupActivity extends Activity {
     sample.setHint("Essaie une phrase fictive…");
     sample.setSaveEnabled(false);
     sample.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    sample.setPrivateImeOptions("org.diclair.ime.demo");
     sample.setInputType(
         InputType.TYPE_CLASS_TEXT
-            | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
     sample.setImeOptions(
         EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     full(check, sample, 108);
@@ -203,9 +239,20 @@ public final class SetupActivity extends Activity {
   private void option(LinearLayout parent,String name,String key,boolean fallback) {
     SharedPreferences prefs=getSharedPreferences("azerty",0);
     Switch control=new Switch(this);control.setText(name);control.setTextColor(INK);control.setTextSize(15);
+    if(key.equals(ClipHistory.ENABLED))clipControl=control;
     control.setSwitchPadding(dp(this,8));control.setMinHeight(dp(this,48));control.setChecked(prefs.getBoolean(key,fallback));
     control.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean(key,on).apply());
     parent.addView(control,MATCH_PARENT,WRAP_CONTENT);
+  }
+  private void setContacts(boolean on){
+    getSharedPreferences("azerty",0).edit().putBoolean("contacts",on).apply();
+    ContactNames.refresh(this);syncContacts();
+  }
+  private void syncContacts(){
+    boolean on=ContactNames.enabled(this);
+    syncingContacts=true;
+    contactControl.setChecked(on);syncingContacts=false;
+    contactStatus.setText(on?"Activé sur ce téléphone":"Facultatif · nécessite l’autorisation Contacts");
   }
   private void browser(String link) {
     try {
@@ -241,12 +288,28 @@ public final class SetupActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
     super.onRequestPermissionsResult(code, permissions, grants);
+    if(code==54){
+      boolean granted=grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED;
+      setContacts(granted);
+      if(!granted){
+        if(!shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS))
+          new AlertDialog.Builder(this).setTitle("Autorisation Contacts")
+             .setMessage("Pour utiliser le carnet, autorise Contacts dans les paramètres Android de MédiDicte puis active cette option.")
+             .setNegativeButton("Fermer",null).setPositiveButton("Paramètres",(d,w)->startActivity(
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).show();
+        else Toast.makeText(this,"Contacts désactivés. Le clavier reste utilisable.",Toast.LENGTH_SHORT).show();
+      }
+    }
     refresh();
   }
 
   @Override
   protected void onResume() {
     super.onResume();
+    SharedPreferences keys=getSharedPreferences("azerty",0);
+    keys.registerOnSharedPreferenceChangeListener(clipSetting);
+    clipSetting.onSharedPreferenceChanged(keys,ClipHistory.ENABLED);
+    syncContacts();
     File bundle = Models.staged(this);
     if (!Models.ready(this) && bundle != null && bundle.isFile() && Models.status.isEmpty())
       Models.start(this, null);
@@ -255,6 +318,7 @@ public final class SetupActivity extends Activity {
 
   @Override
   protected void onPause() {
+    getSharedPreferences("azerty",0).unregisterOnSharedPreferenceChangeListener(clipSetting);
     Models.MAIN.removeCallbacks(tick);
     super.onPause();
   }

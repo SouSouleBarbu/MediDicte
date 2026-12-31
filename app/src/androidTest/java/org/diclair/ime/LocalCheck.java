@@ -71,6 +71,14 @@ public final class LocalCheck extends Instrumentation {
         if(!Models.ready(c))throw new IOException("Incomplete import");
       }
       KeyboardCheck.checkBoard(this,out);
+      SentenceCaseCheck.run(this,out);
+      ClipStoreCheck.run(this,out);
+      ClipPanelCheck.run(this,out);
+      AzertyExtrasCheck.run(this,out);
+      TypeSuggestionsCheck.run(this,out);
+      EditHistoryCheck.run(this,out);
+      TypingExtrasCheck.run(this,out);
+      ContactNamesCheck.run(this,out);
       ReplayCheck.run(this,out);
       JournalCheck.run(this,out);
       boolean enabled = false;

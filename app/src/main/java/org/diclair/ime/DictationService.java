@@ -28,6 +28,10 @@ public class DictationService extends InputMethodService {
   }
 
   private Typing typing;
+  ClipHistory clipHistory;
+  ClipPanel clips;
+  EditPanel tools;
+  boolean pastedInField;
   private ImeLayout inputRoot;
   private boolean onBoard;
   private Phase phase = Phase.IDLE;
@@ -77,6 +81,7 @@ public class DictationService extends InputMethodService {
         @Override
         public void onReceive(Context context, Intent intent) {
           if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+            closeHistory();
             if(typing!=null)typing.forget();
             discard();
             if (panel != null) reset();
@@ -87,6 +92,9 @@ public class DictationService extends InputMethodService {
   @Override
   public void onCreate() {
     super.onCreate();
+    clipHistory=new ClipHistory(this);
+    clipHistory.start();
+    ContactNames.start(this);
     Models.ensureBundle(this);
     IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
     if (Build.VERSION.SDK_INT >= 33)
@@ -106,6 +114,7 @@ public class DictationService extends InputMethodService {
 
   @Override
   public View onCreateInputView() {
+    closeHistory();
     if (panel != null) { discard(); if(typing!=null)typing.forget(); }
     getWindow().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     panel = col(this);
@@ -161,6 +170,12 @@ public class DictationService extends InputMethodService {
     reset();
     typing=new Typing(this);
     inputRoot=new ImeLayout(this,panel,typing.board);
+    if(clipHistory==null)clipHistory=new ClipHistory(this);
+    clips=new ClipPanel(this,typing.board,clipHistory);
+    inputRoot.addView(clips,MATCH_PARENT,WRAP_CONTENT);
+    tools=new EditPanel(this,typing);
+    inputRoot.addView(tools,MATCH_PARENT,WRAP_CONTENT);
+    if(typing.board.prefs.getBoolean("typedSuggestions",true))PersonalWords.prepare(this);
     displayBoard(!autoVoice());
     return inputRoot;
   }
@@ -168,6 +183,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onStartInput(EditorInfo info, boolean restarting) {
     super.onStartInput(info, restarting);
+    if(!restarting)pastedInField=false;
     discard();
     if(typing!=null) { typing.forget(); displayBoard(restarting&&windowVisible ? onBoard : !autoVoice()); }
     start = info.initialSelStart;
@@ -180,6 +196,7 @@ public class DictationService extends InputMethodService {
     super.onStartInputView(info, restarting);
     active = true;
     if(!restarting||!windowVisible)displayBoard(!autoVoice());
+    if(typing!=null&&onBoard)typing.refreshCase();
     if (target == null) reset();
     autoStartOnce();
   }
@@ -200,6 +217,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onFinishInputView(boolean finishing) {
     active = false;
+    closeHistory();
     if(typing!=null)typing.forget();
     discard();
     super.onFinishInputView(finishing);
@@ -208,6 +226,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onFinishInput() {
     active = false;
+    closeHistory();
     if(typing!=null)typing.forget();
     discard();
     super.onFinishInput();
@@ -216,6 +235,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onWindowHidden() {
     windowVisible = false;
+    closeHistory();
     opened = false;
     active = false;
     if(typing!=null)typing.forget();
@@ -227,6 +247,7 @@ public class DictationService extends InputMethodService {
   public void onWindowShown() {
     super.onWindowShown();
     windowVisible = true;
+    if(typing!=null&&onBoard)typing.refreshCase();
     autoStartOnce();
   }
 
@@ -241,6 +262,9 @@ public class DictationService extends InputMethodService {
   @Override
   public void onDestroy() {
     active = false;
+    closeHistory();
+    if(clipHistory!=null)clipHistory.stop();
+    ContactNames.stop();
     if(typing!=null)typing.forget();
     discard();
     unregisterReceiver(screenOff);
@@ -321,12 +345,48 @@ public class DictationService extends InputMethodService {
     if(!active||!windowVisible||!onBoard||!deviceReady()||field==null||EditorRules.protectedField(field.inputType))return null;
     return getCurrentInputConnection();
   }
+  void openDictionary(){
+    startActivity(new Intent(this,WordsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }
+  void openTools(){
+    if(typingConnection()==null||tools==null)return;
+    typing.board.setVisibility(View.GONE);
+    tools.setVisibility(View.VISIBLE);
+    tools.feedback("Édition");
+  }
+  void editStatus(String status){
+    if(tools!=null&&tools.getVisibility()==View.VISIBLE)tools.feedback(status);
+    else if(typing!=null&&!status.isEmpty())typing.board.notice(status);
+  }
+  void openHistory(){
+    InputConnection ic=typingConnection();
+    if(ic==null||clips==null||clips.showing())return;
+    typing.board.setVisibility(View.GONE);
+    clips.open(ic);
+  }
+  void closeHistory(){
+    boolean editing=tools!=null&&tools.getVisibility()==View.VISIBLE;
+    if(!editing&&(clips==null||!clips.showing()))return;
+    if(editing){tools.setVisibility(View.GONE);typing.edits.stopSelecting();}
+    if(clips!=null&&clips.showing())clips.hidePanel();
+    if(onBoard&&typing!=null){
+      typing.board.setVisibility(View.VISIBLE);
+      if(active&&windowVisible)typing.refreshCase();
+    }
+  }
+  boolean pasteHistory(InputConnection owner,String text){
+    return clips!=null&&clips.showing()&&owner!=null&&owner==typingConnection()
+        &&typing.paste(owner,text);
+  }
   private void displayBoard(boolean showKeys){
     if(typing==null)return;
+    if(clips!=null&&clips.showing())clips.hidePanel();
+    if(tools!=null)tools.setVisibility(View.GONE);
     EditorInfo field=getCurrentInputEditorInfo();
     onBoard=showKeys&&field!=null&&!EditorRules.protectedField(field.inputType);
     if(onBoard)typing.board.start(field,false);
     typing.board.setVisibility(onBoard?View.VISIBLE:View.GONE);
+    if(onBoard&&active&&windowVisible)typing.refreshCase();
     panel.setVisibility(onBoard?View.GONE:View.VISIBLE);
     inputRoot.setBackgroundColor(onBoard?typing.board.paper:PAPER);
     Window w=getWindow().getWindow();
@@ -639,7 +699,9 @@ public class DictationService extends InputMethodService {
     reset();
     int insertAt=start;
     String inserted=DictationHelpActivity.insertion(this, before, text);
+    EditHistory.Mark mark=typing.edits.before(connection,start,end);
     if(!inserted.isEmpty()&&connection.commitText(inserted, 1)) {
+      typing.edits.record(connection,mark);
       toBoard();
       if(getCurrentInputConnection()==connection)typing.rememberDictation(insertAt,inserted);
       message.setText("Texte inséré");

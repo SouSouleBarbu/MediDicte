@@ -10,6 +10,66 @@ import org.json.*;
 final class Typing implements Azerty.Host {
   private final DictationService service;
   final Azerty board;
+  final EditHistory edits=new EditHistory();
+  private long waiting,choiceRevision=-1;
+  private boolean manualCase,deleteArmed;
+  private String typedTail="";
+  private boolean localDemo(EditorInfo f){
+    return f!=null&&"org.diclair.ime.demo".equals(f.privateImeOptions)&&service.getPackageName().equals(f.packageName);
+  }
+  private boolean allowNames(){
+    EditorInfo f=service.getCurrentInputEditorInfo();
+    return f!=null&&!literal(f)&&SentenceCase.eligible(f.inputType)&&
+        (localDemo(f)||(f.imeOptions&(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))==0
+        &&(f.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0);
+  }
+  private boolean nameCase(){
+    return allowNames()&&board.prefs.getBoolean("nameCaps",true);
+  }
+  private boolean confidential(String word){
+    if(word==null||word.isEmpty())return false;
+    return NameSuggestions.isName(word,ContactNames.current(service),ContactNames.given(service));
+  }
+  private void resetWord(){typedTail="";manualCase=false;}
+  // Only the just-typed word can change case. Never rewrite a pasted or dictated passage.
+  private void finishName(InputConnection ic){
+    String word=typedTail;
+    boolean skip=manualCase||word.length()<2||!nameCase();
+    resetWord();
+    if(skip||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
+    String left=before(ic),right=after(ic);
+    if(!left.endsWith(word)||(!right.isEmpty()&&Character.isLetterOrDigit(right.codePointAt(0))))return;
+    int start=left.length()-word.length();
+    if(start>0&&(Character.isLetterOrDigit(left.charAt(start-1))||"@./".indexOf(left.charAt(start-1))>=0))return;
+    String context=left.substring(0,start);
+    String proper=NameSuggestions.capitalized(word,context,ContactNames.current(service),ContactNames.given(service));
+    if(proper==null||word.equals(proper)||!word.equalsIgnoreCase(proper)||word.length()!=proper.length())return;
+    int pos=service.cursor();
+    EditHistory.Mark mark=edits.before(ic,pos,pos);
+    writing=true;ic.beginBatchEdit();
+    try{
+      if(ic.deleteSurroundingText(word.length(),0)){
+        if(!ic.commitText(proper,1))ic.commitText(word,1);
+        else{changes.invalidate();service.pastedInField=true;}
+      }
+    }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);}
+  }
+  private void updateTail(String text){
+    if(text.isEmpty()){
+      if(!typedTail.isEmpty())typedTail=typedTail.substring(0,typedTail.offsetByCodePoints(typedTail.length(),-1));
+      return;
+    }
+    if(!Character.isLetter(text.codePointBefore(text.length()))&&!"-’'".contains(text)){resetWord();return;}
+    if(text.startsWith(" "))resetWord();
+    if(board.casing.manual())manualCase=true;
+    typedTail+=text.trim();
+    if(typedTail.length()>60){typedTail="";manualCase=true;}
+  }
+  private final ArrayList<String> following=new ArrayList<>();
+  private String typed="",typedLeft="",typedRight="";
+  private String gapLeft,gapRight;
+  private InputConnection gapOwner;
+  private final Runnable suggestLater=this::computeSuggestions;
   private long ticket,session;
   private String applied="",prefix="",suffix="",lastId="";
   private int expected=-1;
@@ -44,7 +104,7 @@ final class Typing implements Azerty.Host {
     service=context;board=new Azerty(context,this);
     store=Journal.get(context);
     changes=new CorrectionBook((id,voice,original,after,status)->{
-      if(!store.options.getBoolean("on",false))return;
+      if(!store.options.getBoolean("on",false)||confidential(original)||confidential(after))return;
       if(voice&&(!store.options.getBoolean("voice",false)||after.equals(original)))return;
       store.record(id,voice?"voice_edit":"gesture_outcome",o->{
         o.put("status",status);
@@ -61,12 +121,12 @@ final class Typing implements Azerty.Host {
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
   void forget(){
-    session++;
+    session++;resetWord();
     clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
-    changes.finish();clear();board.cancelTouch();
+    changes.finish();board.cancelTouch();clear();edits.reset();
   }
-  void releaseSuggestions(){clear();board.cancelTouch();}
+  void releaseSuggestions(){resetWord();clear();board.cancelTouch();}
   void rememberDictation(int at,String inserted){
     clearVoice();
     if((contextMask()&SwipeContext.VOICE)!=0){
@@ -87,22 +147,34 @@ final class Typing implements Azerty.Host {
     Models.MAIN.postDelayed(checkpoint,1800);
   }
   void clear(){
+    Models.MAIN.removeCallbacks(suggestLater);
+    choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
   }
   void moved(int start,int end){
     if(writing)return;
-    if(start!=end||(expected!=-1&&start!=expected))clear();
+    if(start!=end||(expected!=-1&&start!=expected)){resetWord();clear();}
+    else if(!typed.isEmpty()&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
+    refreshCase();
+  }
+  private boolean autoCaps(){
+    EditorInfo info=service.getCurrentInputEditorInfo();
+    return info!=null&&SentenceCase.eligible(info.inputType)&&!literal(info)&&board.prefs.getBoolean("autoCaps",true);
+  }
+  void refreshCase(){
+    InputConnection ic=service.typingConnection();
+    if(ic==null||!autoCaps()){board.updateCase(false);return;}
+    CharSequence left=ic.getTextBeforeCursor(SentenceCase.WINDOW,0);
+    boolean uppercase=left==null
+        ? (ic.getCursorCapsMode(android.text.TextUtils.CAP_MODE_SENTENCES)&android.text.TextUtils.CAP_MODE_SENTENCES)!=0
+        : SentenceCase.begins(left,false);
+    board.updateCase(uppercase);
   }
   private String before(InputConnection ic){
     CharSequence v=ic.getTextBeforeCursor(140,0);return v==null?"":v.toString();
   }
   private String after(InputConnection ic){
     CharSequence v=ic.getTextAfterCursor(24,0);return v==null?"":v.toString();
-  }
-  private static String cap(String s,int shift){
-    if(shift==0||s.isEmpty())return s;
-    if(shift==2)return s.toUpperCase(Locale.FRANCE);
-    return s.substring(0,1).toUpperCase(Locale.FRANCE)+s.substring(1);
   }
   private String begin(float[] points,int shift,boolean calibrated,int mask){
     if(!tracking())return "";
@@ -125,51 +197,84 @@ final class Typing implements Azerty.Host {
     if(id.isEmpty())return;
     Journal journal=store;
     TraceContext allowed=snapshot!=null&&snapshot.session==session&&tracking()&&journal.contextEnabled()?snapshot:null;
+    // Keep the gesture and its status even if a candidate or its context contains a name.
+    boolean protect=false,skipContext=false;
+    for(String word:suggestions)if(confidential(word)){protect=true;break;}
+    if(allowed!=null&&!protect){
+      for(String word:allowed.previous)if(confidential(word)){skipContext=true;break;}
+      for(String word:matches)if(confidential(word)){skipContext=true;break;}
+    }
+    String[] safe=protect?new String[0]:suggestions;
+    boolean include=allowed!=null&&!protect&&!skipContext;
     journal.record(id,"gesture_result",o->{
-      o.put("status",status).put("choices",new JSONArray(Arrays.asList(suggestions))).put("uncertain",warn);
-      if(allowed!=null)journal.addContext(o,allowed,matches);
+      o.put("status",status).put("choices",new JSONArray(Arrays.asList(safe))).put("uncertain",warn);
+      if(include)journal.addContext(o,allowed,matches);
     });
   }
   @Override public void glide(float[] coords,int shift){
     clear();
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
+    finishName(ic);
     boolean calibrated=false;
     int mask=contextMask();
-    String id=begin(coords,shift,calibrated,mask);
-    boolean capture=!id.isEmpty()&&store.contextEnabled();
+    boolean capture=!service.pastedInField&&tracking()&&store.contextEnabled();
     int consent=store.contextConsent();
     long activeSession=session;
     boolean selection=!TextUtils.isEmpty(ic.getSelectedText(0)),ready=Glide.ready();
-    String left=capture||(!selection&&ready)?before(ic):"";
+    CharSequence prior=capture||(!selection&&ready)?ic.getTextBeforeCursor(140,0):null;
+    String left=prior==null?"":prior.toString();
+    boolean automatic=!board.casing.manual()&&autoCaps();
+    // Gliding adds its own inter-word space, even immediately after a full stop.
+    int mode=automatic&&prior!=null?(SentenceCase.begins(left,true)?1:0):shift;
+    String id=begin(coords,mode,calibrated,mask);
     SwipeContext.Hint used=new SwipeContext.Hint(left,spoken,mask);
     TraceContext snapshot=TraceContext.capture(capture,left,used,consent,activeSession);
     if(selection){answer(id,"selection",new String[0],false,snapshot,new String[0]);return;}
     if(!ready){answer(id,"not_ready",new String[0],false,snapshot,new String[0]);board.notice("Chargement du glissement…");return;}
     String right=after(ic);
     int pos=service.cursor();
-    long now=++ticket;
-    Glide.run(service,coords,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,(result,risk,matches)->{
+    long now=++ticket;waiting=now;
+    boolean contacts=allowNames()&&ContactNames.enabled(service);
+    long revision=ContactNames.revision();
+    boolean implicitName=!board.casing.manual()&&nameCase();
+    Glide.run(service,coords,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,contacts,(result,risk,matches,contact)->{
+      if(now==waiting)waiting=0;
       if(now!=ticket||service.typingConnection()!=ic||pos!=service.cursor()||
           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))){
+        if(now==ticket)following.clear();
         answer(id,"cancelled",result,risk,snapshot,matches);return;
       }
-      if(result.length==0){answer(id,"no_match",result,risk,snapshot,matches);board.notice("Geste non reconnu");return;}
-      for(int i=0;i<result.length;i++)result[i]=cap(result[i],shift);
+      if(result.length==0){answer(id,"no_match",result,risk,snapshot,matches);board.notice("Geste non reconnu");flushFollowing();return;}
+      for(int i=0;i<result.length;i++){
+        result[i]=SentenceCase.word(result[i],mode,automatic);
+        if(implicitName)result[i]=NameSuggestions.capitalized(result[i],left,ContactNames.current(service),ContactNames.given(service));
+      }
       boolean pad=left.length()>0&&!Character.isWhitespace(left.charAt(left.length()-1))&&"([«’'-/".indexOf(left.charAt(left.length()-1))<0;
       String insertion=(pad?" ":"")+result[0];
+      EditHistory.Mark mark=edits.before(ic,pos,pos);
       writing=true;boolean success;
       try{success=ic.commitText(insertion,1);}finally{writing=false;}
       if(success&&now==ticket&&service.typingConnection()==ic){
+        edits.record(ic,mark);
+        board.consumeCase();
         prefix=left;suffix=right;applied=insertion;owner=ic;expected=pos<0?-1:pos+insertion.length();
-        board.setChoices(result,risk);
+        String[] displayed=result;
+        if(!contact.isEmpty()&&revision==ContactNames.revision()&&contacts&&ContactNames.enabled(service)&&result.length>=2){
+          displayed=Arrays.copyOf(result,3);
+          displayed[2]=contact;choiceRevision=revision;
+        }
+        board.setChoices(displayed,risk);
+        rememberGap(ic,left+insertion,right);
         if(!id.isEmpty()&&tracking()){
           lastId=id;answer(id,"inserted",result,risk,snapshot,matches);
           changes.edit(pos,pos,insertion,"glide");
-          changes.gesture(id,pos<0?-1:pos+(pad?1:0),result[0]);
+          if(confidential(result[0]))service.pastedInField=true;
+          else changes.gesture(id,pos<0?-1:pos+(pad?1:0),result[0]);
           queue();
         }
       }else answer(id,success?"unknown":"rejected",result,risk,snapshot,matches);
+      if(now==ticket&&service.typingConnection()==ic)flushFollowing();
     });
   }
   private boolean replace(InputConnection ic,String word){
@@ -179,49 +284,221 @@ final class Typing implements Azerty.Host {
     int position=service.cursor();
     if(expected>=0&&position!=expected)return false;
     String value=word.isEmpty()?"":(applied.startsWith(" ")?" ":"")+word;
-    if(value.equals(applied)){if(tracking())changes.confirm(lastId);clear();return true;}
+    String newLeft=prefix+value,newRight=suffix;
+    if(value.equals(applied)){
+      if(tracking())changes.confirm(lastId);clear();
+      rememberGap(ic,newLeft,newRight);return true;
+    }
     String prior=applied;
+    EditHistory.Mark mark=edits.before(ic,position,position);
     clear();writing=true;ic.beginBatchEdit();
     try{
       if(!ic.deleteSurroundingText(prior.length(),0))return false;
       if(!value.isEmpty()&&!ic.commitText(value,1)){ic.commitText(prior,1);return false;}
-      if(tracking()){
+      if(confidential(word)){service.pastedInField=true;changes.invalidate();}
+      else if(tracking()){
         changes.edit(position-prior.length(),position,value,"suggestion");
         changes.checkpoint();queue();
       }
+      if(!value.isEmpty())rememberGap(ic,newLeft,newRight);
       return true;
-    }finally{ic.endBatchEdit();writing=false;}
+    }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();}
   }
   private void commit(InputConnection ic,String text){
+    if(!text.isEmpty()&&" \n.,;:!?…)»\"/·#%+&(".contains(text))finishName(ic);
     int a=service.rangeFrom(),b=service.rangeTo();
-    if(ic.commitText(text,1)&&tracking()){
+    EditHistory.Mark mark=edits.before(ic,a,b);
+    if(ic.commitText(text,1)){
+      edits.record(ic,mark);
+      updateTail(text);
+      if(!text.isEmpty()&&Character.isLetter(text.codePointBefore(text.length())))scheduleSuggestions();
+      board.consumeCase();
+      if(text.isEmpty()||!Character.isLetterOrDigit(text.charAt(text.length()-1)))refreshCase();
+      if(!tracking())return;
       changes.edit(a,b,text,"manual");
       if(!CorrectionBook.piece(text))changes.checkpoint();
       queue();
     }
   }
+  boolean paste(InputConnection ic,String text){
+    if(ic==null||ic!=service.typingConnection())return false;
+    resetWord();clear();clearVoice();changes.invalidate();
+    // Neither the clipboard nor a subsequent snapshot of this field is a training label.
+    EditHistory.Mark mark=edits.before(ic,service.rangeFrom(),service.rangeTo());
+    boolean ok=text==null?ic.performContextMenuAction(android.R.id.paste):ic.commitText(text,1);
+    if(ok){
+      edits.record(ic,mark);
+      service.pastedInField=true;
+      board.consumeCase();
+      refreshCase();
+    }
+    return ok;
+  }
+  private static boolean literal(EditorInfo info){
+    return "org.diclair.ime.literal".equals(info.privateImeOptions);
+  }
+  private String beforeOrEmpty(){
+    InputConnection ic=service.typingConnection();
+    return ic==null?"":before(ic);
+  }
+  private void rememberGap(InputConnection ic,String left,String right){
+    if(left.isEmpty()||!Character.isLetterOrDigit(left.codePointBefore(left.length())))return;
+    gapLeft=left.substring(Math.max(0,left.length()-140));gapRight=right;gapOwner=ic;
+  }
+  private boolean needsGap(InputConnection ic,String value){
+    return gapOwner==ic&&!value.isEmpty()&&Character.isLetter(value.codePointAt(0))&&
+        TextUtils.isEmpty(ic.getSelectedText(0))&&gapLeft.equals(before(ic))&&gapRight.equals(after(ic));
+  }
+  private void flushFollowing(){
+    if(following.isEmpty())return;
+    List<String> keys=new ArrayList<>(following);
+    following.clear();
+    for(String k:keys)action(k);
+  }
+  private static String lastWord(String s){
+    int i=s.length();
+    while(i>0){
+      int cp=s.codePointBefore(i);
+      if(!Character.isLetterOrDigit(cp)&&Character.getType(cp)!=Character.NON_SPACING_MARK)break;
+      i-=Character.charCount(cp);
+    }
+    return s.substring(i);
+  }
+  private void scheduleSuggestions(){
+    EditorInfo info=service.getCurrentInputEditorInfo();
+    if(info==null||literal(info)||!SentenceCase.eligible(info.inputType)||
+       (info.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)!=0||
+       !board.prefs.getBoolean("typedSuggestions",true))return;
+    Models.MAIN.removeCallbacks(suggestLater);
+    Models.MAIN.postDelayed(suggestLater,30);
+  }
+  private void computeSuggestions(){
+    InputConnection ic=service.typingConnection();
+    if(ic==null||board.getVisibility()!=View.VISIBLE||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
+    String left=before(ic),word=lastWord(left);
+    if(word.isEmpty()||word.length()>60||!Character.isLetter(word.codePointAt(0)))return;
+    String right=after(ic);
+    if(!right.isEmpty()&&Character.isLetterOrDigit(right.codePointAt(0)))return;
+    EditorInfo info=service.getCurrentInputEditorInfo();
+    boolean privateField=info==null||!localDemo(info)&&(info.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0;
+    boolean names=allowNames()&&(ContactNames.enabled(service)||nameCase());
+    boolean contacts=names&&ContactNames.enabled(service);
+    long revision=ContactNames.revision();
+    String context=privateField||!board.prefs.getBoolean("ctxPhrase",true)?"":left.substring(0,left.length()-word.length());
+    Context app=service.getApplicationContext();
+    long now=ticket;
+    PersonalWords.WORKER.execute(()->{
+      String[] base,choices;
+      try{
+        base=TypeSuggestions.suggest(app,context,word,privateField?Collections.emptyList():PersonalWords.words(app));
+        choices=names?NameSuggestions.merge(base,context,word,ContactNames.current(app),ContactNames.given(app)):base;
+      }catch(RuntimeException ignored){return;}
+      if(choices==null||choices.length==0)return;
+      Models.MAIN.post(()->{
+        if(now!=ticket||ic!=service.typingConnection()||board.getVisibility()!=View.VISIBLE||
+           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
+        if(contacts&&(revision!=ContactNames.revision()||!ContactNames.enabled(app)))return;
+        if(contacts)choiceRevision=revision;
+        typedLeft=left;typed=word;typedRight=right;board.setChoices(choices,false);
+      });
+    });
+  }
+  private boolean chooseTyped(InputConnection ic,String word){
+    if(typed.isEmpty()||!TextUtils.isEmpty(ic.getSelectedText(0))||
+       !typedLeft.equals(before(ic))||!typedRight.equals(after(ic)))return false;
+    resetWord();String prior=typed;
+    if(word.equals(prior)){clear();return true;}
+    int position=service.cursor();
+    EditHistory.Mark mark=edits.before(ic,position,position);
+    clear();writing=true;ic.beginBatchEdit();
+    try{
+      if(!ic.deleteSurroundingText(prior.length(),0))return false;
+      if(!ic.commitText(word,1)){ic.commitText(prior,1);return false;}
+      if(confidential(word)){service.pastedInField=true;changes.invalidate();}
+      else if(tracking()){
+        changes.edit(position-prior.length(),position,word,"suggestion");changes.checkpoint();queue();
+      }
+      return true;
+    }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();}
+  }
+  void addWord(){
+    InputConnection ic=service.typingConnection();
+    if(ic==null)return;
+    CharSequence selected=ic.getSelectedText(0);
+    String word=PersonalWords.clean(TextUtils.isEmpty(selected)?lastWord(before(ic).trim()):selected);
+    if(word.isEmpty()){service.editStatus("Sélectionne un mot");return;}
+    long activeSession=session;
+    PersonalWords.change(service,word,-1,items->{
+      if(activeSession==session&&service.tools!=null&&service.tools.getVisibility()==View.VISIBLE)
+        service.editStatus(items==null?"Ajout impossible":"Mot ajouté");
+    });
+  }
+  void edit(String key){
+    InputConnection ic=service.typingConnection();
+    if(ic==null)return;
+    boolean undo=key.equals("undo"),redo=key.equals("redo");
+    String prior=applied;
+    int pos=service.cursor();
+    resetWord();clear();
+    boolean ok=undo?edits.undo(ic):redo?edits.redo(ic):edits.action(ic,key,service.rangeFrom(),service.rangeTo());
+    if(ok&&(undo||redo||key.equals("cut"))){
+      if(undo&&!prior.isEmpty()&&pos>=prior.length()&&tracking())
+        changes.edit(pos-prior.length(),pos,"","suggestion");
+      clearVoice();changes.invalidate();refreshCase();
+    }
+    if(!ok){service.editStatus(undo?"Rien à annuler":redo?"Rien à rétablir":"Sélection requise");return;}
+    if(service.tools!=null&&service.tools.getVisibility()==View.VISIBLE)
+      service.editStatus(switch(key){
+        case "copy"->"Texte copié";case "cut"->"Texte coupé";case "undo"->"Annulé";
+        case "redo"->"Rétabli";default->edits.selecting()?"Sélection active":"Édition";
+      });
+  }
   @Override public void action(String value){
     InputConnection ic=service.typingConnection();if(ic==null)return;
     if(value.startsWith("choice")){
+      if(choiceRevision!=-1&&(choiceRevision!=ContactNames.revision()||!ContactNames.enabled(service))){clear();return;}
       int k=value.charAt(6)-'0';
-      if(k<board.suggestions.length&&!replace(ic,board.suggestions[k])){clear();board.notice("Curseur déplacé");}
+      if(k<board.suggestions.length){
+        String chosen=board.suggestions[k];
+        if(!(typed.isEmpty()?replace(ic,chosen):chooseTyped(ic,chosen))){clear();board.notice("Curseur déplacé");}
+      }
       return;
     }
-    if(value.equals("undo")||value.equals("del")&&!applied.isEmpty()){
+    if(value.startsWith("deleteWords:")){
+      clear();
+      int words=Integer.parseInt(value.substring("deleteWords:".length()));
+      deleteArmed=edits.preview(ic,service.rangeFrom(),service.rangeTo(),words)&&words>0;return;
+    }
+    if(value.equals("deleteCommit")||value.equals("deleteCancel")){
+      boolean commit=value.equals("deleteCommit")&&deleteArmed;
+      deleteArmed=false;
+      if(edits.finishSwipe(ic,commit)&&commit){resetWord();changes.invalidate();clearVoice();}
+      refreshCase();return;
+    }
+    if(value.equals("undo")||value.equals("redo")){edit(value);return;}
+    if(value.equals("del")&&!applied.isEmpty()){
       boolean ok=replace(ic,"");clear();
       if(!ok)board.notice("Aucun geste à annuler");
       return;
     }
+    // A very quick tap may precede the asynchronous glide result by a few ms.
+    if(waiting!=0&&value.codePointCount(0,value.length())==1&&following.size()<20){
+      following.add(board.shift==1&&!board.casing.manual()?value.toLowerCase(Locale.FRANCE):value);
+      return;
+    }
+    boolean gap=value.codePointCount(0,value.length())==1&&needsGap(ic,value);
     clear();
     switch(value){
-      case "grid":service.showPicker();return;
+      case "grid":service.openTools();return;
+      case "picker":service.showPicker();return;
       case "settings":service.openOptions();return;
       case "mic":service.toVoice();return;
-      case "undo":return;
-      case "paste":clearVoice();changes.invalidate();ic.performContextMenuAction(android.R.id.paste);return;
+      case "history":service.openHistory();return;
+      case "paste":if(!paste(ic,null))board.notice("Collage indisponible");return;
       case "left":case "right":
-        service.sendDownUpKeyEvents(value.equals("left")?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);return;
+        resetWord();service.sendDownUpKeyEvents(value.equals("left")?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);return;
       case "return":
+        finishName(ic);
         if(!service.sendDefaultEditorAction(true))commit(ic,"\n");else {clearVoice();changes.finish();}
         return;
       case "del":
@@ -229,14 +506,19 @@ final class Typing implements Azerty.Host {
         int pos=service.cursor();
         boolean track=tracking();
         CharSequence prev=track?ic.getTextBeforeCursor(2,0):null;
+        EditHistory.Mark mark=edits.before(ic,pos,pos);
         if(!ic.deleteSurroundingTextInCodePoints(1,0)){
-          changes.invalidate();service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
-        }else if(track&&prev!=null&&prev.length()>0){
-          int n=Character.charCount(Character.codePointBefore(prev,prev.length()));
-          changes.edit(pos-n,pos,"","manual");queue();
+          edits.reset();changes.invalidate();service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+        }else{
+          edits.record(ic,mark);updateTail("");
+          if(track&&prev!=null&&prev.length()>0){
+            int n=Character.charCount(Character.codePointBefore(prev,prev.length()));
+            changes.edit(pos-n,pos,"","manual");queue();
+          }
         }
+        refreshCase();scheduleSuggestions();
         return;
-      default:commit(ic,value);
+      default:commit(ic,gap?" "+value:value);
     }
   }
 }

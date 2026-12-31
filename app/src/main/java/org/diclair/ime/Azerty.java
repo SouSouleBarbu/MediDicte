@@ -14,6 +14,8 @@ final class Azerty extends View {
     void glide(float[] coords,int shift);
   }
   static final int HOLD_MS=200;
+  static final int DELETE_HOLD_MS=400;
+  private static final float CHOICE_LEFT=120,CHOICE_RIGHT=936;
   static final String[] ABC={"azertyuiop","qsdfghjklm","wxcvbn'"};
   static final String[] ALT={"%\\|=[]<>{}","@#€_&-+()/","*\"':;!?"};
   final Host host;
@@ -27,13 +29,19 @@ final class Azerty extends View {
   String[] suggestions={};
   String note="";
   boolean learning,warn,dragging,held,repeat,sliding,privateMode;
-  int mode,shift,count,action,popupIndex;
-  long downAt,lastShift;
+  int mode,shift,count,action,popupIndex,popupDefault;
+  private int deleteWords=-1;
+  final SentenceCase casing=new SentenceCase();
+  final int pasteSlop;
+  long downAt;
   float sx,sy,glyphRatio=1,downX,downY,slideX,edge,pitch;
   int navigationHeight;
   Key pressed;
   String popup="";
-  float popX,popY,popW;
+  float popX,popY,popW,popH;
+  private static final String PUNCTUATION="&%+·\"_"+";/-:'@"+"()#!,?";
+  private static final int COLS=6,ROWS=3;
+  private boolean punctuation;
   static final class Key {
     final String title,hint;
     final RectF rect;
@@ -44,6 +52,7 @@ final class Azerty extends View {
   }
   Azerty(Context c,Host h) {
     super(c);host=h;prefs=c.getSharedPreferences("azerty",0);
+    pasteSlop=ViewConfiguration.get(c).getScaledTouchSlop();
     boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
     paper=dark?0xff11212b:0xffe1edf4;key=dark?0xff293e4a:Color.WHITE;
     ink=dark?0xfff0f8ff:0xff162f43;muted=dark?0xffacc7d7:0xff46677b;
@@ -57,16 +66,22 @@ final class Azerty extends View {
   }
   void start(EditorInfo f,boolean restricted){
     learning=f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&Journal.prefs(getContext()).getBoolean("on",false);
-    cancelTouch();privateMode=restricted;mode=0;shift=0;
+    cancelTouch();privateMode=restricted;mode=0;casing.reset();shift=0;
     action=f==null||(f.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0?EditorInfo.IME_ACTION_NONE:f.imeOptions&EditorInfo.IME_MASK_ACTION;
     setChoices(new String[0],false);build();
   }
   void setChoices(String[] words,boolean uncertain){
+    // A delayed prediction must not change the word under a finger that's already down.
+    if(pressed!=null&&pressed.title.startsWith("choice")&&!Arrays.equals(suggestions,words))cancelTouch();
     suggestions=words;warn=uncertain;note="";invalidate();
   }
   void notice(String s){note=s;invalidate();removeCallbacks(clear);postDelayed(clear,2000);}
   final Runnable clear=()->{note="";invalidate();};
-  void resetCase(){if(shift==1){shift=0;build();}}
+  void updateCase(boolean automatic){
+    casing.update(automatic);
+    if(shift!=casing.mode()){shift=casing.mode();build();}
+  }
+  void consumeCase(){casing.consumed();updateCase(false);}
   @Override protected void onMeasure(int ws,int hs){
     int w=MeasureSpec.getSize(ws);float density=getResources().getDisplayMetrics().density;
     float scale=Math.min(w/1080f,density/2.625f);
@@ -163,16 +178,24 @@ final class Azerty extends View {
     }c.restore();
   }
   static final String[] TOOLS={"grid","undo","left","right","paste","settings","mic"};
+  private String toolbarAction(float x){
+    if(suggestions.length==0)return TOOLS[Math.min(TOOLS.length-1,Math.max(0,Math.round((x-59)/160)))];
+    if(x<CHOICE_LEFT)return "grid";
+    if(x>=CHOICE_RIGHT)return "undo";
+    int item=(int)((x-CHOICE_LEFT)*suggestions.length/(CHOICE_RIGHT-CHOICE_LEFT));
+    return "choice"+Math.min(suggestions.length-1,item);
+  }
   @Override protected void onDraw(Canvas c){
     super.onDraw(c);if(sx<=0||sy<=0)return;c.save();c.scale(sx,sy);
     if(!note.isEmpty())text(c,note,540,65,41,ink,985,true);
     else if(suggestions.length!=0){
-      float span=936f/suggestions.length;
+      icon(c,"grid",59,63,ink);
+      float span=(CHOICE_RIGHT-CHOICE_LEFT)/suggestions.length;
       for(int n=0;n<suggestions.length;n++){
-        if(n==0){fill(c,new RectF(12,13,span-4,115),44,extra);}
-        text(c,suggestions[n],span*(n+.5f),64,44,n==0?accent:ink,span-33,n==0);
+        if(n==0)fill(c,new RectF(CHOICE_LEFT+4,13,CHOICE_LEFT+span-4,115),44,extra);
+        text(c,suggestions[n],CHOICE_LEFT+span*(n+.5f),64,44,n==0?accent:ink,span-33,n==0);
       }
-      if(warn){p.setColor(accent);p.setStyle(Paint.Style.FILL);c.drawCircle(38,33,7,p);}
+      if(warn){p.setColor(accent);p.setStyle(Paint.Style.FILL);c.drawCircle(CHOICE_LEFT+29,33,7,p);}
       icon(c,"undo",1008,64,accent);
     }else{
       for(int i=0;i<7;i++){
@@ -197,7 +220,8 @@ final class Azerty extends View {
       if(!k.hint.isEmpty())text(c,k.hint,r.right-16,r.top+22,27,muted,28,true);
     }
     if(dragging){stroke(0xaa00988b,15);c.drawPath(path,p);}
-    if(held&&!popup.isEmpty()){
+    if(held&&punctuation)drawPunctuation(c);
+    else if(held&&!popup.isEmpty()){
       fill(c,new RectF(popX-5,popY-5,popX+popW*popup.length()+5,popY+119),22,deep);
       for(int i=0;i<popup.length();i++){
         if(i==popupIndex)fill(c,new RectF(popX+i*popW,popY,popX+(i+1)*popW,popY+114),18,glow);
@@ -205,6 +229,37 @@ final class Azerty extends View {
       }
     }
     c.restore();
+  }
+  private void drawPunctuation(Canvas c){
+    // Keep circles circular on landscape keyboards, whose touch grid is wider than its glyphs.
+    float unit=popW/popH;
+    float left=popX-27*unit,top=popY-27,right=popX+COLS*popW+27*unit,bottom=popY+ROWS*popH+27;
+    c.drawColor((Color.red(paper)>128)?0x72ffffff:0x66000000);
+    p.setStyle(Paint.Style.FILL);
+    p.setColor(0x16000000);c.drawRoundRect(left-2*unit,top+3,right+2*unit,bottom+7,80*unit,80,p);
+    p.setColor(key);c.drawRoundRect(left,top,right,bottom,78*unit,78,p);
+    for(int i=0;i<popup.length();i++){
+      float x=popX+(i%COLS+.5f)*popW,y=popY+(i/COLS+.5f)*popH;
+      if(i==popupIndex){
+        p.setColor(accent);c.drawOval(x-51*glyphRatio,y-51,x+51*glyphRatio,y+51,p);
+      }
+      text(c,part(popup,i),x,y,54,i==popupIndex?paper:ink,popW-8*glyphRatio,i==popupIndex);
+    }
+  }
+  private void openPunctuation(){
+    punctuation=held=true;popup=PUNCTUATION;
+    popupDefault=popupIndex=popup.indexOf(',');
+    popH=105;popW=popH*Math.max(.52f,glyphRatio);
+    // The comma sits directly above the period even with wider side margins.
+    popX=Math.max(36,Math.min(1044-COLS*popW,pressed.rect.centerX()-(popupIndex%COLS+.5f)*popW));
+    popY=pressed.rect.top-38-ROWS*popH;
+    feedback();invalidate();
+  }
+  private int punctuationIndex(float x,float y){
+    if(y>=pressed.rect.top-10&&Math.abs(x-downX)<popW*.45f)return popupDefault;
+    int col=Math.min(COLS-1,Math.max(0,(int)((x-popX)/popW)));
+    int row=Math.min(ROWS-1,Math.max(0,(int)((y-popY)/popH)));
+    return row*COLS+col;
   }
   Key hit(float x,float y){
     for(Key k:keys)if(x>=k.rect.left-7&&x<=k.rect.right+7&&y>=k.rect.top-12&&y<=k.rect.bottom+12)return k;
@@ -214,26 +269,57 @@ final class Azerty extends View {
   void feedback(){performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);}
   final Runnable holding=this::hold;
   void hold(){
-    if(pressed==null||dragging||sliding)return;
+    if(pressed==null||dragging||sliding||held||deleteWords>=0)return;
     String k=pressed.title.toLowerCase(Locale.FRANCE);
-    if(k.equals("del")){repeat=true;host.action("del");postDelayed(holding,62);return;}
-    if(k.equals("space")){held=true;feedback();host.action("grid");return;}
+    if(k.equals("paste")){held=true;feedback();host.action("paste");return;}
+    if(k.equals("del")){repeat=true;host.action("del");if(repeat)postDelayed(holding,62);return;}
+    if(k.equals("space")){held=true;feedback();host.action("picker");return;}
     if(k.equals("return")){held=true;feedback();host.action("\n");return;}
+    if(k.equals(".")){openPunctuation();return;}
     String accents=switch(k){
       case "a"->"àâäæ";case "e"->"éèêë";case "i"->"îï";case "o"->"ôœö";
-      case "u"->"ùûü";case "c"->"ç";case "y"->"ÿ";case "."->"…?!:;";case ","->"«»";
+      case "u"->"ùûü";case "c"->"ç";case "y"->"ÿ";case ","->"«»";
       case "0"->"°";case "2"->"²";case "3"->"³";case "m"->"µ";default->"";
     };
-    popup=pressed.hint+(shift>0?accents.toUpperCase(Locale.FRANCE):accents);
+    // French accents take priority. On M the alternate µ is a unit, not an accent.
+    popup=k.equals("m")?pressed.hint+accents:
+        (shift>0?accents.toUpperCase(Locale.FRANCE):accents)+pressed.hint;
     if(popup.isEmpty())return;
     if(pressed.rect.centerX()>540)popup=new StringBuilder(popup).reverse().toString();
-    popW=105;popupIndex=pressed.rect.centerX()>540?popup.length()-1:0;
+    popW=105;popupDefault=popupIndex=pressed.rect.centerX()>540?popup.length()-1:0;
     popX=Math.max(9,Math.min(1071-popW*popup.length(),pressed.rect.centerX()-popW*(popupIndex+.5f)));
     popY=pressed.rect.top-132;held=true;feedback();invalidate();
   }
   void cancelTouch(){
+    boolean preview=deleteWords>=0;
+    deleteWords=-1;
     removeCallbacks(holding);pressed=null;repeat=false;sliding=false;held=false;dragging=false;path.reset();
-    Arrays.fill(points,0,count,0);count=0;popup="";invalidate();
+    Arrays.fill(points,0,count,0);count=0;popup="";punctuation=false;invalidate();
+    if(preview)host.action("deleteCancel");
+  }
+  private void deleteTouch(float x,float y,boolean up){
+    if(!repeat){
+      float distance=(downX-x)/pitch;
+      if(deleteWords<0&&(distance<-.65f||Math.abs(y-downY)>pressed.rect.height())){
+        cancelTouch();return;
+      }
+      if(deleteWords>=0||distance>=.5f){
+        removeCallbacks(holding);
+        int words=Math.max(0,Math.round(distance));
+        if(words!=deleteWords){
+          deleteWords=words;
+          host.action("deleteWords:"+words);
+          if(pressed==null)return;
+        }
+      }
+    }
+    if(up){
+      boolean commit=deleteWords>=0,tap=!repeat&&!commit;
+      deleteWords=-1;
+      cancelTouch();
+      if(commit)host.action("deleteCommit");
+      else if(tap)host.action("del");
+    }
   }
   @Override protected void onDetachedFromWindow(){cancelTouch();removeCallbacks(clear);super.onDetachedFromWindow();}
   void point(float x,float y,long t){
@@ -246,14 +332,15 @@ final class Azerty extends View {
   void tap(String k){
     switch(k){
       case "shift":
-        long now=SystemClock.uptimeMillis();shift=(shift==1&&now-lastShift<360)?2:shift>0?0:1;lastShift=now;build();break;
+        casing.toggle(SystemClock.uptimeMillis());shift=casing.mode();build();break;
+      case "paste":host.action("history");break;
       case "?123":mode=1;build();break;
       case "ABC":mode=0;build();break;
       case "=\\<":mode=2;build();break;
       case "smile":mode=3;build();break;
       case "pad":mode=mode==4?1:4;build();break;
       case "space":host.action(" ");if(mode!=0){mode=0;build();}break;
-      default:host.action(k);if(!k.equals("del"))resetCase();
+      default:host.action(k);
     }
   }
   @Override public boolean onTouchEvent(MotionEvent event){
@@ -263,19 +350,38 @@ final class Azerty extends View {
       cancelTouch();downX=slideX=x;downY=y;downAt=event.getEventTime();
       if(y<135){
         if(!note.isEmpty()){note="";invalidate();return true;}
-        String code=suggestions.length==0?TOOLS[Math.min(6,Math.max(0,Math.round((x-59)/160)))]:x>=936?"undo":"choice"+Math.max(0,Math.min(suggestions.length-1,(int)(x*suggestions.length/936)));
-        pressed=new Key(code,"",0,0,1080,135,0);return true;
+        String code=toolbarAction(x);
+        pressed=new Key(code,"",0,0,1080,135,0);
+        if(code.equals("paste"))postDelayed(holding,HOLD_MS);
+        return true;
       }
       pressed=hit(x,y);if(pressed==null)return true;
       if(letter())point(x,y,downAt);
-      if(pressed.title.equals("del")){feedback();host.action("del");postDelayed(holding,400);}
+      if(pressed.title.equals("del")){feedback();postDelayed(holding,DELETE_HOLD_MS);}
       else postDelayed(holding,HOLD_MS);
       invalidate();return true;
     }
     if(pressed==null)return true;
+    if(pressed.title.equals("del")){
+      deleteTouch(x,y,a==MotionEvent.ACTION_UP);return true;
+    }
+    if(pressed.title.equals("paste")){
+      if(x<619||x>=779||y<0||y>=135||Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){
+        cancelTouch();return true;
+      }
+      if(a==MotionEvent.ACTION_UP&&!held&&event.getEventTime()-downAt>=HOLD_MS)hold();
+      if(pressed==null)return true;
+    }
+    // A congested main thread can deliver UP before the delayed callback.
+    if(a==MotionEvent.ACTION_UP&&pressed.rect.top>0&&!held&&!dragging&&!sliding&&
+        event.getEventTime()-downAt>=HOLD_MS&&Math.hypot((x-downX)*sx,(y-downY)*sy)<=pasteSlop){
+      hold();if(pressed==null)return true;
+    }
     if(held&&!popup.isEmpty()){
-      if(Math.abs(x-downX)>38||y<pressed.rect.top-10)
+      if(punctuation)popupIndex=punctuationIndex(x,y);
+      else if(Math.abs(x-downX)>38||y<pressed.rect.top-10)
         popupIndex=Math.min(popup.length()-1,Math.max(0,(int)((x-popX)/popW)));
+      else popupIndex=popupDefault;
     }else if(!held){
       if(pressed.title.equals("space")&&Math.abs(x-downX)>27){
         sliding=true;removeCallbacks(holding);
@@ -289,9 +395,9 @@ final class Azerty extends View {
     }
     if(a==MotionEvent.ACTION_UP){
       removeCallbacks(holding);
-      if(held){if(!popup.isEmpty()){host.action(part(popup,popupIndex));resetCase();}}
-      else if(dragging&&count>=9){feedback();host.glide(Arrays.copyOf(points,count),shift);resetCase();}
-      else if(!sliding&&!pressed.title.equals("del")&&(pressed.rect.top>0||y<135)){feedback();tap(pressed.title);}
+      if(held){if(!popup.isEmpty())host.action(part(popup,popupIndex));}
+      else if(dragging&&count>=9){feedback();host.glide(Arrays.copyOf(points,count),shift);}
+      else if(!sliding&&(pressed.rect.top>0||y<135)){feedback();tap(pressed.title);}
       cancelTouch();
     }
     invalidate();return true;
