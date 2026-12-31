@@ -29,6 +29,23 @@ final class Journal extends SQLiteOpenHelper {
     return store;
   }
   static SharedPreferences prefs(Context c){return c.getSharedPreferences("journal_v1",0);}
+  static final String CONTEXT="contextLog";
+  boolean contextEnabled(){
+    return options.getBoolean("on",false)&&options.getBoolean(CONTEXT,false);
+  }
+  int contextConsent(){return options.getInt("contextEpoch",0);}
+  SharedPreferences.Editor disableContext(SharedPreferences.Editor editor){
+    return editor.remove(CONTEXT).putInt("contextEpoch",contextConsent()+1);
+  }
+  // Called on the encrypted journal queue. A revoke/re-enable cycle also invalidates old snapshots.
+  void addContext(JSONObject event,TraceContext snapshot,String[] matches)throws JSONException{
+    if(snapshot==null||!contextEnabled()||snapshot.consent!=contextConsent())return;
+    event.put("context",new JSONObject()
+        .put("previous",new JSONArray(Arrays.asList(snapshot.previous)))
+        .put("domain",snapshot.domain)
+        .put("voiceAvailable",snapshot.voiceAvailable)
+        .put("spokenMatches",snapshot.voiceAvailable?new JSONArray(Arrays.asList(matches)):new JSONArray()));
+  }
   final Context ctx;
   final SharedPreferences options;
   final String alias;
@@ -109,6 +126,7 @@ final class Journal extends SQLiteOpenHelper {
   long count(){return DatabaseUtils.queryNumEntries(getReadableDatabase(),"entries");}
   long pending(){return DatabaseUtils.queryNumEntries(getReadableDatabase(),"entries","n>?",new String[]{""+options.getLong("last",0)});}
   void erase()throws Exception{
+    disableContext(options.edit()).commit();
     getWritableDatabase().delete("entries",null,null);
     options.edit().remove("last").remove("write_error").remove("sent").remove("export_error").commit();
     // The device-specific export key must remain available for independent copies.

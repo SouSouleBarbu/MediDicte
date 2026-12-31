@@ -65,18 +65,24 @@ final class Glide {
     return rank(pool(c.getApplicationContext(),points,pixel? SwipeModel.Profile.PIXEL:SwipeModel.Profile.SAMSUNG),null).words;
   }
 
-  interface Callback {void done(String[] choices,boolean warning);}
+  interface Callback {void done(String[] choices,boolean warning,String[] spokenMatches);}
 
-  static void run(Context c,float[] points,boolean calibrated,SwipeContext.Hint hint,Callback callback) {
+  static void run(Context c,float[] points,boolean calibrated,SwipeContext.Hint hint,boolean captureMatches,Callback callback) {
     Context app=c.getApplicationContext();
     worker.execute(()->{
       SwipeModel.Result result;
-      try { result=rank(pool(app,points,profile(calibrated)),hint); }
+      String[] matches=new String[0];
+      try {
+        SwipeModel.Pool p=pool(app,points,profile(calibrated));
+        result=rank(p,hint);
+        if(captureMatches)matches=TraceContext.matches(hint,p.words);
+      }
       catch(IOException|RuntimeException|LinkageError|OutOfMemoryError ignored) {
         result=new SwipeModel.Result(new String[0],false);
       } finally { Arrays.fill(points,0); }
       SwipeModel.Result safe=result;
-      ui.post(()->callback.done(safe.words,safe.warning));
+      String[] matched=matches;
+      ui.post(()->callback.done(safe.words,safe.warning,matched));
     });
   }
 }

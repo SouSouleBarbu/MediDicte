@@ -1,6 +1,6 @@
 # Lire les exports de MédiDicte sous Windows
 
-Les fichiers **.mdlog** sont chiffrés. Une fois déchiffrés, les fichiers **.jsonl** peuvent contenir des mots médicaux et des corrections personnelles. Garde-les dans un dossier privé hors synchronisation. N’utilise Drive que pour les lots chiffrés et si ton usage le permet. Ne mets jamais la clé dans ce dossier.
+Les fichiers **.mdlog** sont chiffrés. Une fois déchiffrés, les fichiers **.jsonl** peuvent contenir des mots médicaux, des corrections personnelles, des mots précédant un geste et des mots déjà dictés. Garde-les dans un dossier privé hors synchronisation. N’utilise Drive que pour les lots chiffrés et si ton usage le permet. Ne mets jamais la clé dans ce dossier.
 
 ## 1. Récupérer les lots du téléphone
 
@@ -23,7 +23,24 @@ Le lecteur authentifie et vérifie chaque lot avant d’écrire un fichier JSONL
 
 Pour l’analyse, déduplique chaque événement par le couple **source et seq**. Un export intégral peut reprendre les événements déjà envoyés. Pour retrouver le dernier état d’un geste ou d’un mot, groupe par **source et id**, puis trie par **seq** numérique. Une absence de correction observée ne prouve pas que le mot était juste.
 
-## 3. Option de copie quotidienne via USB
+## 3. Examiner les gestes et leur contexte
+
+Ouvre **Journal-MediDicte.html** dans un navigateur récent. Choisis **Ouvrir des journaux** et sélectionne ensemble les JSONL à consulter. Le lecteur fonctionne localement. Il ne crée pas de copie supplémentaire. **Fermer les données** vide la vue et les champs de recherche. Ferme ensuite l’onglet. Les fichiers déchiffrés restent sur ton disque.
+
+Sélectionne un geste. La fiche indique les aides actives quand cette information figure dans le lot. Si tu as autorisé **Contexte du glissement** dans les réglages du journal Android, elle peut également afficher les informations suivantes.
+
+- **Mots précédents** reprend, dans l’ordre, jusqu’à deux mots normalisés avant le curseur. Une liste vide signifie qu’aucun mot précédent n’a été enregistré pour ce geste.
+- **Domaine détecté** indique le classement automatique de la phrase en neutre, clinique ou médicament. Il peut être erroné.
+- **Mémoire vocale** indique si la mémoire était active et contenait au moins un mot éligible de cinq lettres ou plus dans le champ courant.
+- **Candidats déjà dictés** réunit les mots communs à cette mémoire et à la liste complète des candidats du geste, dans l’ordre du classement avant prise en compte du contexte. Un mot peut donc apparaître ici sans figurer dans les trois suggestions visibles. Sa présence ne garantit pas que tu l’as choisi.
+
+Le filtre **Contexte du geste** permet notamment de retrouver les gestes du domaine clinique ou ceux qui ont un candidat déjà dicté. La recherche **Mot ou contexte** couvre également les mots précédents et les candidats déjà dictés. Efface le filtre de contexte pour revoir aussi les corrections vocales.
+
+Les anciens journaux restent lisibles. **Contexte absent des lots ouverts** peut indiquer un ancien lot, une collecte désactivée ou un geste dont le résultat est dans un autre fichier. Ce statut est distinct d’un domaine neutre. Charge les lots voisins ensemble si besoin.
+
+Pour traiter les données par programme, associe les événements `gesture` et `gesture_result` de mêmes `source` et `id`. Le lecteur accepte `context` sur l’un ou l’autre et complète chaque champ dans l’ordre de `seq`. L’objet peut contenir `previous`, `domain` (0 neutre, 1 clinique, 2 médicament), `voiceAvailable` et `spokenMatches`. L’entier `contextOptions` de `gesture` donne les réglages du clavier. Additionne 1 pour les mots précédents, 2 pour le domaine et 4 pour la mémoire vocale. Ces réglages ne suffisent pas à reconstituer les mots d’un ancien lot.
+
+## 4. Option de copie quotidienne via USB
 
 Cette option sert si un PC autorisé dispose déjà de **Google Drive pour ordinateur** et d’un téléphone configuré pour le débogage USB. Le téléphone doit exporter vers **Documents/MediDicte**. Utilise uniquement un poste de confiance. La copie manuelle par transfert de fichiers suffit également.
 

@@ -53,6 +53,9 @@ final class KeyboardCheck extends DictationService {
     view.onTouchEvent(event);event.recycle();
   }
   static void checkBoard(Instrumentation test,Bundle out) throws Exception {
+    checkBoard(test,out,false);
+  }
+  static void checkBoard(Instrumentation test,Bundle out,boolean seedVoice) throws Exception {
     AtomicReference<KeyboardCheck> holder=new AtomicReference<>();
     AtomicReference<Azerty> board=new AtomicReference<>();
     AtomicReference<Throwable> fail=new AtomicReference<>();
@@ -61,6 +64,7 @@ final class KeyboardCheck extends DictationService {
       try{
         KeyboardCheck k=new KeyboardCheck(test.getTargetContext());holder.set(k);k.toBoard();k.onWindowShown();
         Typing typing=(Typing)k.field("typing").get(k);Azerty v=typing.board;board.set(v);
+        if(seedVoice)typing.rememberDictation(0,"Message confidentiel. Metformine mentionnée.");
         // JournalCheck reuses the board fixture with collection on and its own voice sample.
         // Exercise the standalone memory check independently while collection is off.
         int flags=k.info.imeOptions;
@@ -93,9 +97,10 @@ final class KeyboardCheck extends DictationService {
     });
     if(!"1/".contentEquals(k.editor.getEditable())||Azerty.HOLD_MS!=200)throw new AssertionError("Chiffre et symbole");
     out.putString("numberAndSymbol","PASS");
+    String left=seedVoice?"Exemple caché TRAITEMENT par ":"traitement par ";
     test.runOnMainSync(()->{
-      k.editor.getEditable().clear();k.editor.commitText("traitement par ",1);
-      k.onUpdateSelection(0,0,15,15,-1,-1);
+      k.editor.getEditable().clear();k.editor.commitText(left,1);
+      k.onUpdateSelection(0,0,left.length(),left.length(),-1,-1);
       String w="metformine";long t=SystemClock.uptimeMillis();
       float lastX=0,lastY=0;
       for(int i=0;i<w.length();i++){
@@ -114,11 +119,11 @@ final class KeyboardCheck extends DictationService {
     test.runOnMainSync(()->{
       try{
         k.capture(test,"predictions");
-        if(!"traitement par metformine".contentEquals(k.editor.getEditable())||v.suggestions.length<2)
+        if(!(left+"metformine").contentEquals(k.editor.getEditable())||v.suggestions.length<2)
           throw new AssertionError("Départ M: "+k.editor.getEditable());
-        k.onUpdateSelection(15,15,25,25,-1,-1);
+        k.onUpdateSelection(left.length(),left.length(),left.length()+10,left.length()+10,-1,-1);
         v.host.action("undo");
-        if(!"traitement par ".contentEquals(k.editor.getEditable()))throw new AssertionError("annulation");
+        if(!left.contentEquals(k.editor.getEditable()))throw new AssertionError("annulation");
         k.onWindowHidden();
       }catch(Throwable e){fail.set(e);}
     });

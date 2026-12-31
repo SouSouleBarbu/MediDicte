@@ -18,7 +18,7 @@ public final class JournalActivity extends Activity {
   private SharedPreferences prefs;
   private LinearLayout root;
   private TextView status,destination;
-  private Switch enabled,voice,daily;
+  private Switch enabled,voice,context,daily;
   private boolean refreshing;
   private AlertDialog secret;
   private final Handler ui=new Handler(Looper.getMainLooper());
@@ -42,6 +42,8 @@ public final class JournalActivity extends Activity {
     note(card,"Coordonnées, temps, propositions et modifications observées dans le même champ. L’absence de correction ne confirme pas le mot.");
     voice=toggle(card,"Corrections de dictée","voice");
     note(card,"Pour chaque dictée, un identifiant et les mots modifiés avec ce clavier. Pas d’audio ni de copie intégrale du champ. Les champs privés signalés par Android sont exclus.");
+    context=toggle(card,"Contexte du glissement",Journal.CONTEXT);
+    note(card,"Jusqu’à deux mots avant le geste et un indice de contexte médical. Si la mémoire de dictée est active, les mots candidats déjà dictés sont aussi enregistrés. Cette option est indépendante du suivi des corrections vocales.");
     status=label(this,"",14,JADE,true);space(card,12);card.addView(status);
     LinearLayout transfer=card("Sauvegardes chiffrées");
     note(transfer,"La clé est propre à ce téléphone. Garde-la séparément sur ton PC avant de désinstaller l’application. Toute personne ayant la clé et les fichiers pourra les lire.");
@@ -77,6 +79,7 @@ public final class JournalActivity extends Activity {
         refreshing=true;b.setChecked(false);refreshing=false;
         String note=key.equals("on")?"Une mention sur la barre d’espace indiquera que le journal est actif. Les mots glissés et leurs corrections restent sensibles, même chiffrés. Évite de saisir des informations identifiantes.":
           key.equals("voice")?"Les corrections de mots dictés observées dans ce champ seront ajoutées au journal. Elles peuvent contenir des noms propres ou des données de santé.":
+          key.equals(Journal.CONTEXT)?"Le journal chiffré et ses exports pourront contenir jusqu’à deux mots précédents, le domaine détecté et les candidats retrouvés dans la dernière dictée. Ces mots peuvent révéler une identité ou des données de santé. Aucun audio n’est conservé. Désactiver cette option ne retire pas les entrées existantes.":
           "Les nouveaux enregistrements seront exportés chaque jour vers le dossier affiché. S’il est synchronisé, les fichiers chiffrés pourront quitter le téléphone. Conserve ta clé à part.";
         new AlertDialog.Builder(this).setTitle(title).setMessage(note).setNegativeButton("Annuler",null)
            .setPositiveButton("Activer",(d,x)->apply(key,true)).show();
@@ -84,9 +87,11 @@ public final class JournalActivity extends Activity {
     });return b;
   }
   private void apply(String key,boolean on){
+    if(key.equals(Journal.CONTEXT)&&on&&!prefs.getBoolean("on",false)){refresh();return;}
     if(key.equals("daily")&&!JournalJob.configure(this,on)){toast("Planification impossible");refresh();return;}
     SharedPreferences.Editor e=prefs.edit().putBoolean(key,on);
     if(key.equals("on")&&!on)e.putBoolean("voice",false);
+    if(!on&&(key.equals("on")||key.equals(Journal.CONTEXT)))data.disableContext(e);
     e.apply();refresh();
   }
   private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -105,6 +110,7 @@ public final class JournalActivity extends Activity {
   private void refresh(){
     refreshing=true;enabled.setChecked(prefs.getBoolean("on",false));
     voice.setChecked(prefs.getBoolean("voice",false));voice.setEnabled(enabled.isChecked());
+    context.setChecked(data.contextEnabled());context.setEnabled(enabled.isChecked());
     daily.setChecked(prefs.getBoolean("daily",false));refreshing=false;
     String d=dest();
     destination.setText(d.equals(Journal.USB)?"Sur le téléphone · Documents/MediDicte":
@@ -191,7 +197,7 @@ public final class JournalActivity extends Activity {
     new AlertDialog.Builder(this).setTitle("Effacer tous les événements locaux ?")
        .setMessage("La collecte et les exports quotidiens seront arrêtés. Les copies exportées et leur clé resteront disponibles.")
        .setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,i)->{
-          prefs.edit().putBoolean("on",false).putBoolean("voice",false).putBoolean("daily",false)
+          data.disableContext(prefs.edit()).putBoolean("on",false).putBoolean("voice",false).putBoolean("daily",false)
             .putInt("generation",prefs.getInt("generation",0)+1).apply();
           JournalJob.configure(this,false);
           Journal.IO.execute(()->{try{data.erase();ui.post(this::refresh);}catch(Exception e){ui.post(()->toast("Effacement impossible"));}});

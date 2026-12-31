@@ -10,7 +10,7 @@ import org.json.*;
 final class Typing implements Azerty.Host {
   private final DictationService service;
   final Azerty board;
-  private long ticket;
+  private long ticket,session;
   private String applied="",prefix="",suffix="",lastId="";
   private int expected=-1;
   private boolean writing;
@@ -61,6 +61,7 @@ final class Typing implements Azerty.Host {
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
   void forget(){
+    session++;
     clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
     changes.finish();clear();board.cancelTouch();
@@ -120,9 +121,14 @@ final class Typing implements Azerty.Host {
     });
     return id;
   }
-  private void answer(String id,String status,String[] suggestions,boolean warn){
+  private void answer(String id,String status,String[] suggestions,boolean warn,TraceContext snapshot,String[] matches){
     if(id.isEmpty())return;
-    store.record(id,"gesture_result",o->o.put("status",status).put("choices",new JSONArray(Arrays.asList(suggestions))).put("uncertain",warn));
+    Journal journal=store;
+    TraceContext allowed=snapshot!=null&&snapshot.session==session&&tracking()&&journal.contextEnabled()?snapshot:null;
+    journal.record(id,"gesture_result",o->{
+      o.put("status",status).put("choices",new JSONArray(Arrays.asList(suggestions))).put("uncertain",warn);
+      if(allowed!=null)journal.addContext(o,allowed,matches);
+    });
   }
   @Override public void glide(float[] coords,int shift){
     clear();
@@ -131,17 +137,24 @@ final class Typing implements Azerty.Host {
     boolean calibrated=false;
     int mask=contextMask();
     String id=begin(coords,shift,calibrated,mask);
-    if(!TextUtils.isEmpty(ic.getSelectedText(0))){answer(id,"selection",new String[0],false);return;}
-    if(!Glide.ready()){answer(id,"not_ready",new String[0],false);board.notice("Chargement du glissement…");return;}
-    String left=before(ic),right=after(ic);
+    boolean capture=!id.isEmpty()&&store.contextEnabled();
+    int consent=store.contextConsent();
+    long activeSession=session;
+    boolean selection=!TextUtils.isEmpty(ic.getSelectedText(0)),ready=Glide.ready();
+    String left=capture||(!selection&&ready)?before(ic):"";
+    SwipeContext.Hint used=new SwipeContext.Hint(left,spoken,mask);
+    TraceContext snapshot=TraceContext.capture(capture,left,used,consent,activeSession);
+    if(selection){answer(id,"selection",new String[0],false,snapshot,new String[0]);return;}
+    if(!ready){answer(id,"not_ready",new String[0],false,snapshot,new String[0]);board.notice("Chargement du glissement…");return;}
+    String right=after(ic);
     int pos=service.cursor();
     long now=++ticket;
-    Glide.run(service,coords,calibrated,hint(left),(result,risk)->{
+    Glide.run(service,coords,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,(result,risk,matches)->{
       if(now!=ticket||service.typingConnection()!=ic||pos!=service.cursor()||
           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))){
-        answer(id,"cancelled",result,risk);return;
+        answer(id,"cancelled",result,risk,snapshot,matches);return;
       }
-      if(result.length==0){answer(id,"no_match",result,risk);board.notice("Geste non reconnu");return;}
+      if(result.length==0){answer(id,"no_match",result,risk,snapshot,matches);board.notice("Geste non reconnu");return;}
       for(int i=0;i<result.length;i++)result[i]=cap(result[i],shift);
       boolean pad=left.length()>0&&!Character.isWhitespace(left.charAt(left.length()-1))&&"([«’'-/".indexOf(left.charAt(left.length()-1))<0;
       String insertion=(pad?" ":"")+result[0];
@@ -151,12 +164,12 @@ final class Typing implements Azerty.Host {
         prefix=left;suffix=right;applied=insertion;owner=ic;expected=pos<0?-1:pos+insertion.length();
         board.setChoices(result,risk);
         if(!id.isEmpty()&&tracking()){
-          lastId=id;answer(id,"inserted",result,risk);
+          lastId=id;answer(id,"inserted",result,risk,snapshot,matches);
           changes.edit(pos,pos,insertion,"glide");
           changes.gesture(id,pos<0?-1:pos+(pad?1:0),result[0]);
           queue();
         }
-      }else answer(id,success?"unknown":"rejected",result,risk);
+      }else answer(id,success?"unknown":"rejected",result,risk,snapshot,matches);
     });
   }
   private boolean replace(InputConnection ic,String word){
