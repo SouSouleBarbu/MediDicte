@@ -26,6 +26,21 @@ final class Typing implements Azerty.Host {
   private boolean nameCase(){
     return allowNames()&&board.prefs.getBoolean("nameCaps",true);
   }
+  WordRules rules(){
+    if(!allowNames()||board.layout.literal()||!service.deviceReady())return WordRules.NONE;
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    int variation=field.inputType&android.text.InputType.TYPE_MASK_VARIATION;
+    if(variation==android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME||
+       variation==android.text.InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS)return WordRules.NONE;
+    return WordRules.get(service);
+  }
+  @Override public void manage(String word){
+    if(rules()==WordRules.NONE||service.typingConnection()==null)return;
+    if(choiceRevision!=-1&&(choiceRevision!=ContactNames.revision()||!ContactNames.enabled(service))){clear();return;}
+    if(WordRules.key(word).isEmpty()){board.notice("Maintiens un mot ou un sigle");return;}
+    discardChoice();resetWord();clear();
+    service.openWordRules(word);
+  }
   private boolean confidential(String word){
     if(word==null||word.isEmpty())return false;
     return NameSuggestions.isName(word,ContactNames.current(service),ContactNames.given(service));
@@ -34,7 +49,7 @@ final class Typing implements Azerty.Host {
   // Only the just-typed word can change case. Never rewrite a pasted or dictated passage.
   private void finishName(InputConnection ic){
     String word=typedTail;
-    boolean skip=manualCase||word.length()<2||!nameCase();
+    boolean skip=manualCase||word.length()<2||!nameCase()||rules().target(word);
     resetWord();
     if(skip||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
     String left=before(ic),right=after(ic);
@@ -283,16 +298,19 @@ final class Typing implements Azerty.Host {
     boolean contacts=allowNames()&&ContactNames.enabled(service);
     long revision=ContactNames.revision();
     boolean implicitName=!board.casing.manual()&&nameCase();
-    Glide.run(service,coords,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,contacts,(result,risk,matches,contact)->{
+    WordRules initial=rules();
+    Glide.run(service,coords,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,contacts,initial,(result,risk,matches,contact,source)->{
       if(now==waiting)waiting=0;
       if(now!=ticket||service.typingConnection()!=ic||pos!=service.cursor()||
           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))){
         if(now==ticket)following.clear();
         answer(id,"cancelled",result,risk,snapshot,matches);return;
       }
-      if(result.length==0){answer(id,"no_match",result,risk,snapshot,matches);board.notice("Geste non reconnu");flushFollowing();return;}
+      WordRules policy=rules();
+      if(policy!=initial)source="";
+      if(result.length==0&&source.isEmpty()){answer(id,"no_match",result,risk,snapshot,matches);board.notice("Geste non reconnu");flushFollowing();return;}
       boolean personal=false;
-      boolean eligible=sample!=null&&canLearn()&&safeChoices(result);
+      boolean eligible=source.isEmpty()&&sample!=null&&canLearn()&&safeChoices(result);
       if(eligible){
         String[] sorted=sample.order(store.options,result);
         personal=sorted!=result;
@@ -301,6 +319,13 @@ final class Typing implements Azerty.Host {
       for(int i=0;i<result.length;i++){
         result[i]=SentenceCase.word(result[i],mode,automatic);
         if(implicitName)result[i]=NameSuggestions.capitalized(result[i],left,ContactNames.current(service),ContactNames.given(service));
+      }
+      String[] filtered=policy.suggestions(result,source);
+      if(filtered!=result)eligible=false;
+      result=filtered;
+      if(result.length==0){
+        answer(id,"no_match",result,risk,snapshot,matches);
+        board.notice("Suggestions masquées");flushFollowing();return;
       }
       String pad=FrenchSpacing.glidePrefix(left,frenchSpacing());
       String insertion=pad+result[0];
@@ -313,8 +338,11 @@ final class Typing implements Azerty.Host {
         prefix=left;suffix=right;applied=insertion;owner=ic;expected=pos<0?-1:pos+insertion.length();
         String[] displayed=result;
         if(!contact.isEmpty()&&revision==ContactNames.revision()&&contacts&&ContactNames.enabled(service)&&result.length>=2){
-          displayed=Arrays.copyOf(result,3);
-          displayed[2]=contact;choiceRevision=revision;
+          String name=policy.replace(contact);
+          if(!policy.blocked(contact)&&!policy.blocked(name)&&!name.equalsIgnoreCase(result[0])&&!name.equalsIgnoreCase(result[1])){
+            displayed=Arrays.copyOf(result,3);
+            displayed[2]=name;choiceRevision=revision;
+          }
         }
         board.setChoices(displayed,risk||personal);
         if(eligible&&safeChoices(result)){
@@ -438,9 +466,11 @@ final class Typing implements Azerty.Host {
         if(now!=ticket||ic!=service.typingConnection()||!nextOn()||board.getVisibility()!=View.VISIBLE||
            !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))||
            personal&&epoch!=NextPreferences.epoch(store.options))return;
+        String[] displayed=rules().suggestions(words);
+        if(displayed.length==0)return;
         predicting=true;nextOwner=ic;nextContext=personal?context:"";nextEpoch=epoch;
         typedLeft=left;typedRight=right;
-        board.setPredictions(words);
+        board.setPredictions(displayed);
       });
     });
   }
@@ -490,10 +520,14 @@ final class Typing implements Azerty.Host {
     return FrenchSpacing.bare(applied);
   }
   private boolean finishWord(InputConnection ic,String separator,String raw,boolean glide){
-    if(raw.isEmpty()||raw.length()>34||manualCase||board.layout.literal()||!service.deviceReady())return false;
-    boolean grammar=board.prefs.getBoolean("autoGrammar",true)&&contextual();
-    boolean typo=!glide&&raw.length()>=4&&raw.length()<=28&&board.prefs.getBoolean("autoCorrect",true);
-    if((!grammar&&!typo)||!allowNames())return false;
+    if(raw.isEmpty()||raw.length()>60||board.layout.literal()||!service.deviceReady()||!allowNames())return false;
+    WordRules policy=rules();
+    String explicit=policy.replace(raw);
+    boolean custom=!raw.equals(explicit);
+    if(!custom&&(manualCase||raw.length()>34||policy.target(raw)||policy.blocked(raw)||separator.isEmpty()))return false;
+    boolean grammar=!custom&&board.prefs.getBoolean("autoGrammar",true)&&contextual();
+    boolean typo=!custom&&!glide&&raw.length()>=4&&raw.length()<=28&&board.prefs.getBoolean("autoCorrect",true);
+    if(!custom&&!grammar&&!typo)return false;
     EditorInfo field=service.getCurrentInputEditorInfo();
     int variation=field.inputType&android.text.InputType.TYPE_MASK_VARIATION;
     if(variation==android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME||
@@ -508,24 +542,28 @@ final class Typing implements Azerty.Host {
     String left=mark.preceding(140);
     if(!left.endsWith(raw))return false;
     String context=left.substring(0,left.length()-raw.length());
-    String word=grammar?GrammarCorrector.correct(context,raw):raw;
+    String word=grammar?GrammarCorrector.correct(context,raw):explicit;
     // Accent choices are independent. In particular do not reinstate an explicitly rejected "à".
-    if(!raw.equals(word)&&!board.prefs.getBoolean("autoAccents",true)&&GrammarCorrector.accentOnly(raw,word))word=raw;
-    boolean agreement=!raw.equals(word);
+    if(!custom&&!raw.equals(word)&&!board.prefs.getBoolean("autoAccents",true)&&GrammarCorrector.accentOnly(raw,word))word=raw;
+    boolean agreement=!custom&&!raw.equals(word);
     if(!agreement&&typo&&engine!=null){
       word=engine.correct(context,raw,board.prefs.getBoolean("ctxPhrase",true));
       if(grammar&&!raw.equals(word))word=GrammarCorrector.correct(context,word);
     }
-    if(raw.equals(word)||PersonalWords.protects(raw)||confidential(raw)||confidential(word))return false;
-    String name=NameSuggestions.capitalized(raw,context,ContactNames.current(service),ContactNames.given(service));
-    if(!raw.equals(name))return false;
+    if(!custom){
+      word=policy.replace(word);
+      if(raw.equals(word)||policy.blocked(word)||PersonalWords.protects(raw)||confidential(raw)||confidential(word))return false;
+      String name=NameSuggestions.capitalized(raw,context,ContactNames.current(service),ContactNames.given(service));
+      if(!raw.equals(name))return false;
+    }
     CharSequence suffix=ic.getTextAfterCursor(24,0);
     if(suffix==null)return false;
     String right=suffix.toString();
+    if(custom&&WordRules.joined(context,right))return false;
     if(!right.isEmpty()&&!Character.isWhitespace(right.charAt(0))&&!Character.isSpaceChar(right.charAt(0))
         &&",;:!?…»)]".indexOf(right.charAt(0))<0)return false;
     String insert=word+separator;
-    if(frenchSpacing()){
+    if(!separator.isEmpty()&&frenchSpacing()){
       FrenchSpacing.Change change=FrenchSpacing.plan(context+word,separator);
       if(change.remove!=0)return false;
       insert=word+change.insert;
@@ -540,7 +578,7 @@ final class Typing implements Azerty.Host {
     if(tracking()){
       int start=pos-raw.length(),end=start+word.length();
       changes.edit(start,pos,word,agreement?"grammar":"manual");
-      changes.edit(end,end,insert.substring(word.length()),"manual");
+      if(insert.length()>word.length())changes.edit(end,end,insert.substring(word.length()),"manual");
       changes.checkpoint();queue();
     }
     return true;
@@ -577,7 +615,7 @@ final class Typing implements Azerty.Host {
       if(!revert&&letter&&!manualCase&&!board.casing.manual()&&Character.isLowerCase(key.charAt(0))){
         String tail=separated?"":typedTail;
         String candidate=tail+key;
-        if(left.endsWith(tail)&&AutoAccents.possible(candidate)&&TextUtils.isEmpty(ic.getSelectedText(0))){
+        if(left.endsWith(tail)&&AutoAccents.possible(candidate)&&rules().replace(candidate).equals(candidate)&&TextUtils.isEmpty(ic.getSelectedText(0))){
           String context=separated?left+text.substring(0,1):left.substring(0,left.length()-tail.length());
           String proposal=AutoAccents.correct(context,candidate,Predictions.model());
           if(!proposal.equals(candidate)&&proposal.length()==candidate.length()&&!filledRight(right=after(ic))){
@@ -721,13 +759,17 @@ final class Typing implements Azerty.Host {
         }
         choices=names?NameSuggestions.merge(base,context,word,ContactNames.current(app),ContactNames.given(app)):base;
       }catch(RuntimeException ignored){return;}
-      if(choices==null||choices.length==0)return;
+      if(choices==null)return;
       Models.MAIN.post(()->{
         if(now!=ticket||ic!=service.typingConnection()||board.getVisibility()!=View.VISIBLE||
            !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
         if(contacts&&(revision!=ContactNames.revision()||!ContactNames.enabled(app)))return;
+        WordRules policy=rules();
+        String exact=policy.replace(word);
+        String[] shown=policy.suggestions(choices,exact.equals(word)?"":exact);
+        if(shown.length==0)return;
         if(contacts)choiceRevision=revision;
-        typedLeft=left;typed=word;typedRight=right;board.setChoices(choices,false);
+        typedLeft=left;typed=word;typedRight=right;board.setChoices(shown,false);
       });
     });
   }
@@ -897,7 +939,7 @@ final class Typing implements Azerty.Host {
       case "left":case "right":
         resetWord();service.sendDownUpKeyEvents(value.equals("left")?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);return;
       case "return":
-        finishName(ic);
+        if(!finishWord(ic,"",typedTail,false))finishName(ic);
         if(!service.sendDefaultEditorAction(true))commit(ic,"\n");else {clearVoice();changes.finish();}
         return;
       case "del":

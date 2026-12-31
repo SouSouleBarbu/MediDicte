@@ -12,11 +12,13 @@ import java.util.*;
 
 /** Isolated test APK. Only uses packaged fixtures. */
 public final class LocalCheck extends Instrumentation {
-  private boolean contexts;
+  private boolean contexts, speechOnly, ruleForm;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
     contexts=b!=null&&"1".equals(b.getString("contexte"));
+    speechOnly=b!=null&&"1".equals(b.getString("rulesVoice"));
+    ruleForm=b!=null&&"1".equals(b.getString("rulesForm"));
     start();
   }
 
@@ -60,6 +62,10 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(ruleForm){
+        WordRulesCheck.form(this,out);
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(contexts){
         ContextCheck.run(this,out);
         finish(Activity.RESULT_OK,out);
@@ -70,6 +76,10 @@ public final class LocalCheck extends Instrumentation {
         try(InputStream input=c.getAssets().open(Models.BUNDLE)) {Models.install(c,input);}
         if(!Models.ready(c))throw new IOException("Incomplete import");
       }
+      if(speechOnly){
+        try(Engine engine=new Engine(Models.dir(c))){WordRulesCheck.speech(this,out,engine);}
+        finish(Activity.RESULT_OK,out);return;
+      }
       KeyboardCheck.checkBoard(this,out);
       SentenceCaseCheck.run(this,out);
       ClipStoreCheck.run(this,out);
@@ -78,6 +88,7 @@ public final class LocalCheck extends Instrumentation {
       TypeSuggestionsCheck.run(this,out);
       EditHistoryCheck.run(this,out);
       CursorCheck.run(this,out);
+      WordRulesCheck.run(this,out);
       TypingExtrasCheck.run(this,out);
       FrenchSpacingCheck.run(this,out);
       NextWordCheck.run(this,out);
@@ -97,6 +108,7 @@ public final class LocalCheck extends Instrumentation {
       JournalSummaryCheck.run(this,out);
       PersonalCheck.run(this,out);
       NextPreferencesCheck.run(this,out);
+      ForgetCheck.run(this,out);
       boolean enabled = false;
       for (InputMethodInfo i :
           c.getSystemService(InputMethodManager.class).getEnabledInputMethodList())
@@ -115,6 +127,7 @@ public final class LocalCheck extends Instrumentation {
         long t = SystemClock.elapsedRealtime();
         try (Engine e = new Engine(Models.dir(c))) {
           out.putLong("load_ms", SystemClock.elapsedRealtime() - t);
+          WordRulesCheck.speech(this,out,e);
           t = SystemClock.elapsedRealtime();
           String s = e.transcribe(pcm, pcm.length);
           out.putLong("decode_ms", SystemClock.elapsedRealtime() - t);

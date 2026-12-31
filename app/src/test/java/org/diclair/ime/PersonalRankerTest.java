@@ -54,6 +54,28 @@ public class PersonalRankerTest {
     assertEquals(512,m.size());
     assertArrayEquals(m.rank(p,base,0),PersonalRanker.decode(m.encode()).rank(p,base,0));
   }
+  @Test public void forgetBothSidesOfCorrectionsOnly()throws Exception{
+    assertTrue(m.learn(p,new String[]{"acfa","aqfa"},"AQFA",0));
+    assertTrue(m.learn(p,new String[]{"aqfa","acfa"},"ACFA",2));
+    assertTrue(m.learn(p,base,"pouls",1));
+    assertEquals(2,m.forgetWord("AqFa"));
+    assertEquals(0,m.forgetWord("AQFA"));
+    assertEquals(1,m.size());
+    PersonalRanker restored=PersonalRanker.decode(m.encode());
+    assertEquals("pouls",restored.rank(p,base,1)[0]);
+    assertEquals("acfa",restored.rank(p,new String[]{"acfa","aqfa"},0)[0]);
+    assertEquals("aqfa",restored.rank(p,new String[]{"aqfa","acfa"},2)[0]);
+  }
+  @Test public void forgetMatchesCanonicalAccentsAndApostrophes(){
+    assertTrue(m.learn(p,new String[]{"cage","café"},"café",0));
+    assertTrue(m.learn(p,new String[]{"cage","cafe"},"cafe",1));
+    assertTrue(m.learn(p,new String[]{"cage","l’été"},"l’été",2));
+    assertEquals(1,m.forgetWord("CAFE\u0301"));
+    assertEquals(1,m.forgetWord("L'ÉTÉ"));
+    assertEquals(1,m.size());
+    assertEquals(0,m.forgetWord(null));
+    assertEquals(1,m.forgetWord("cafe"));
+  }
   @Test(expected=IOException.class) public void rejectCorruptModel()throws Exception{
     PersonalRanker.decode(new byte[]{0,0,0,0,4});
   }

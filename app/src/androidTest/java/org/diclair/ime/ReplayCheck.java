@@ -20,6 +20,8 @@ final class ReplayCheck {
     }
     // Read the expected words only after the last gesture has been decoded.
     Map<String,String[]> predictions=new HashMap<>();
+    WordRules rules=WordRules.get(test.getTargetContext());
+    int retained=0;
     Map<String,Integer> groups=new HashMap<>();
     try(BufferedReader br=read(assets,"gestures.dat")) {
       for (String line;(line=br.readLine())!=null;) {
@@ -32,7 +34,11 @@ final class ReplayCheck {
         try {
           for (int j=0;j<p.length;j++) p[j]=Float.parseFloat(st.nextToken());
           if(st.hasMoreTokens())throw new IOException("Points en trop");
-          predictions.put(id,Glide.replay(test.getTargetContext(),p,group>=2));
+          String[] base=Glide.replay(test.getTargetContext(),p,group>=2);
+          String source=ContactGlide.ruleSource(p,rules.swipeWords,base);
+          String[] applied=rules.suggestions(base,source);
+          if(base.length>0&&applied.length>0&&base[0].equals(applied[0]))retained++;
+          predictions.put(id,applied);
         } finally {Arrays.fill(p,0);}
       }
     }
@@ -55,6 +61,7 @@ final class ReplayCheck {
     out.putString("swipe_D_Pixel","premiers "+correct[2]+"/100, retenus "+correct[3]+"/100");
     out.putString("swipe_D_top3",Arrays.toString(top3));
     out.putString("swipe_D_parity",matching+"/400");
+    out.putString("rules_swipe_retained",retained+"/400");
     if (!predictions.isEmpty() || !Arrays.equals(count,new int[]{100,100,100,100})
         || !Arrays.equals(correct,new int[]{79,87,85,91}) || matching!=400)
       throw new AssertionError("Rejeu D "+Arrays.toString(correct)+" parité "+matching+"/400 : "+mismatches);

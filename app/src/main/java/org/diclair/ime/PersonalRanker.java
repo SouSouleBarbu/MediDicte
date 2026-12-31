@@ -54,6 +54,14 @@ final class PersonalRanker {
     return Math.sqrt(total/STEPS);
   }
   int size(){return history.size();}
+  int forgetWord(String word){
+    String target=key(word).replace('’','\'');
+    if(target.isEmpty())return 0;
+    int before=history.size();
+    history.removeIf(h->target.equals(h.chosen.replace('’','\''))||
+        target.equals(h.rejected.replace('’','\'')));
+    return before-history.size();
+  }
   boolean learn(float[] raw,String[] base,String target,int domain){
     return add(path(raw),base,target,domain);
   }

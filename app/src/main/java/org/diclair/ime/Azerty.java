@@ -13,6 +13,7 @@ final class Azerty extends View {
   interface Host {
     void action(String value);
     void glide(float[] coords,int shift);
+    default void manage(String word){}
     default void cursor(boolean vertical,int steps){
       String direction=vertical?(steps<0?"up":"down"):(steps<0?"left":"right");
       for(int i=0;i<Math.abs(steps);i++)action(direction);
@@ -405,6 +406,14 @@ final class Azerty extends View {
     if(pressed==null||dragging||sliding||held||deleteWords>=0)return;
     String k=pressed.title.toLowerCase(Locale.FRANCE);
     if(pressed.kind==TOOL||pressed.kind==SHORTCUT)return;
+    if(k.startsWith("choice")){
+      int i=k.charAt(6)-'0';
+      held=true;
+      if(i>=0&&i<suggestions.length&&!privateMode){
+        feedback();host.manage(suggestions[i]);
+      }
+      return;
+    }
     if(k.equals("paste")){held=true;feedback();host.action("paste");return;}
     if(k.equals("del")){repeat=true;host.action("del");if(repeat)postDelayed(holding,62);return;}
     if(showingPad()||(layout!=EditorMode.TEXT&&k.equals("return")))return;
@@ -538,7 +547,7 @@ final class Azerty extends View {
       if(y<135&&layout==EditorMode.TEXT){
         String code=toolbarAction(x);
         pressed=new Key(code,"",0,0,1080,135,0);
-        if(code.equals("paste"))postDelayed(holding,HOLD_MS);
+        if(code.equals("paste")||code.startsWith("choice"))postDelayed(holding,HOLD_MS);
         return true;
       }
       pressed=hit(x,y);if(pressed==null)return true;
@@ -550,6 +559,18 @@ final class Azerty extends View {
       invalidate();return true;
     }
     if(pressed==null)return true;
+    if(pressed.title.startsWith("choice")){
+      if(y<0||y>=135||!toolbarAction(x).equals(pressed.title)||
+          Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){cancelTouch();return true;}
+      if(a==MotionEvent.ACTION_UP){
+        if(!held&&event.getEventTime()-downAt>=HOLD_MS)hold();
+        if(pressed==null)return true;
+        String title=pressed.title;boolean choose=!held;
+        cancelTouch();
+        if(choose){feedback();host.action(title);}
+      }
+      return true;
+    }
     if(pressed.kind==TOOL||pressed.kind==SHORTCUT){
       if(hit(x,y)!=pressed||pressed.title.equals("paste")&&Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){
         cancelTouch();return true;

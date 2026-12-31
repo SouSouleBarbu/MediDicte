@@ -140,6 +140,29 @@ final class ContactGlide {
     }
   }
 
+  // A personal spelling may be absent from the bundled vocabulary. Consider its
+  // shape only when both endpoints and the path match, with no close competitor.
+  static String ruleSource(float[] coords,List<String> sources,String[] words){
+    if(sources.isEmpty())return "";
+    Match m=new Match();
+    if(!m.trace.fromTrace(coords))return "";
+    String winner="",bestKey="";
+    double best=Double.POSITIVE_INFINITY,second=Double.POSITIVE_INFINITY;
+    for(String source:sources){
+      String k=fold(source);
+      double score=m.score(k);
+      if(score<best){
+        second=best;best=score;winner=source;bestKey=k;
+      }else second=min(second,score);
+    }
+    if(best>.070||second-best<MARGIN)return "";
+    for(String word:words){
+      String k=fold(word);
+      if(!k.equals(bestKey)&&m.score(k)<=best+MARGIN)return "";
+    }
+    return winner;
+  }
+
   /** Worker only. Caller keeps results[0..1], and may present the returned string in slot 3. */
   static String candidate(float[] coords,List<String> names,String[] results){
     return candidate(coords,names,results,lexicon);

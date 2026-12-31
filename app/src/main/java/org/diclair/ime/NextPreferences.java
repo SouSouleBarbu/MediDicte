@@ -59,6 +59,21 @@ final class NextPreferences {
     forgetCache();
     return editor.remove(DATA).remove(COUNT).remove(ERROR);
   }
+  // Stage both kinds of learning in one preferences commit. The stored key
+  // identifies a complete context, never the individual words of a pair.
+  static int stageForget(SharedPreferences p,String word,SharedPreferences.Editor editor)throws Exception{
+    String target=normalize(word),context=contextId(target);
+    Snapshot existing=read(p,epoch(p));
+    ArrayList<Vote> kept=new ArrayList<>(existing.votes);
+    kept.removeIf(v->target.equals(v.word)||v.key.equals(context));
+    int removed=existing.votes.size()-kept.size();
+    if(removed>0){
+      if(kept.isEmpty())editor.remove(DATA).remove(COUNT);
+      else editor.putString(DATA,PersonalMemory.seal(encode(kept),AAD)).putInt(COUNT,kept.size());
+      editor.remove(ERROR);
+    }
+    return removed;
+  }
   private static byte[] encode(List<Vote> votes)throws IOException{
     ByteArrayOutputStream buf=new ByteArrayOutputStream();
     try(DataOutputStream out=new DataOutputStream(buf)){

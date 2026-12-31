@@ -350,6 +350,13 @@ public class DictationService extends InputMethodService {
   int rangeFrom(){return Math.min(start,end);}
   int rangeTo(){return Math.max(start,end);}
   void showPicker(){picker();}
+  void openWordRules(String word){
+    if(typingConnection()==null||typing.board.layout.literal()||WordRules.key(word).isEmpty())return;
+    Intent intent=new Intent(this,RulesActivity.class).putExtra("word",word);
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+    try{startActivity(intent);}
+    catch(ActivityNotFoundException|SecurityException e){typing.board.notice("Ouvre Mes suggestions dans les réglages");}
+  }
   void openOptions(){startActivity(new Intent(this,SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
   InputConnection typingConnection(){
     EditorInfo field=getCurrentInputEditorInfo();
@@ -710,7 +717,7 @@ public class DictationService extends InputMethodService {
     discard();
     reset();
     int insertAt=start;
-    String inserted=DictationHelpActivity.insertion(this, before, text);
+    String inserted=typing.rules().dictation(DictationHelpActivity.insertion(this, before, text));
     EditHistory.Mark mark=typing.edits.before(connection,start,end);
     if(!inserted.isEmpty()&&connection.commitText(inserted, 1)) {
       typing.edits.record(connection,mark);

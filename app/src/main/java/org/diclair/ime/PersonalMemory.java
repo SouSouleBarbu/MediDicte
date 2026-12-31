@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 
@@ -37,6 +38,37 @@ final class PersonalMemory {
       }catch(Exception e){p.edit().putBoolean(ERROR,true).apply();}
     });
     if(enabled(p))prepare(p);
+  }
+  // This is a user-requested edit, including while learning is paused.
+  // Serialize it with pending choices and invalidate older delayed callbacks
+  // even when the requested word has not yet been written to disk.
+  static void forgetWord(SharedPreferences p,String word,Consumer<Integer> done){
+    String target=PersonalWords.clean(word);
+    if(target.isEmpty()){Models.MAIN.post(()->done.accept(-1));return;}
+    IO.execute(()->{
+      int version=epoch(p);
+      try{
+        PersonalRanker next=read(p);
+        int gestures=next.forgetWord(target);
+        SharedPreferences.Editor change=p.edit();
+        if(gestures>0){
+          if(next.size()==0)change.remove(DATA).remove(COUNT);
+          else change.putString(DATA,seal(next.encode(),AAD)).putInt(COUNT,next.size());
+          change.remove(ERROR);
+        }
+        int removed=gestures+NextPreferences.stageForget(p,target,change);
+        synchronized(PersonalMemory.class){
+          if(epoch(p)!=version)throw new java.io.IOException();
+          if(!change.putInt(EPOCH,version+1).commit())throw new java.io.IOException();
+          model=enabled(p)?next:null;
+          loaded=model==null?-1:version+1;
+          NextPreferences.forgetCache();
+          NextPreferences.prepare(p);
+        }
+        // Deliver success only after any next-word cache refresh queued above.
+        IO.execute(()->Models.MAIN.post(()->done.accept(removed)));
+      }catch(Exception e){Models.MAIN.post(()->done.accept(-1));}
+    });
   }
   private static SecretKey secret(boolean create)throws Exception{
     KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
