@@ -1,4 +1,4 @@
-Diclair · Crédits et licences
+MédiDicte · Crédits et licences
 
 UltiMed v2.1 par Olivier Cornelis (Olicorne), sous licence CC BY 4.0
 https://creativecommons.org/licenses/by/4.0/
@@ -21,7 +21,7 @@ des médicaments, Licence Ouverte Etalab 2.0. Noms et dosages publics.
 https://www.etalab.gouv.fr/licence-ouverte-open-licence/
 • Termes et sigles de sources françaises publiques. Common Voice 22.0
 de la Mozilla Foundation (CC0 1.0).
-Aucun soutien de ces organismes à Diclair n’est sous-entendu.
+Aucun soutien de ces organismes à MédiDicte n’est sous-entendu.
 
 Prétraitement NeMo 128, Ilya Stupakov
 https://github.com/istupakov/onnx-asr

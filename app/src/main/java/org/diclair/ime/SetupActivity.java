@@ -142,7 +142,7 @@ public final class SetupActivity extends Activity {
                 true,
                 v ->
                     browser(
-                        "https://github.com/SouSouleBarbu/Diclair/releases/download/v0.1.0/"
+                        "https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/"
                             + Models.BUNDLE)),
             52);
         box.addView(modelLinks);
@@ -156,7 +156,7 @@ public final class SetupActivity extends Activity {
     root.addView(
         label(
             this,
-            "Diclair n’a pas accès à Internet. Le micro démarre quand tu touches « Dicter ». Seul"
+            "MédiDicte n’a pas accès à Internet. Le micro démarre quand tu touches « Dicter ». Seul"
                 + " le texte validé est transmis à l’application ouverte. Vérifie les termes, les"
                 + " doses, les unités et les négations. Utilise uniquement les outils autorisés par"
                 + " ton établissement.",
@@ -164,7 +164,7 @@ public final class SetupActivity extends Activity {
             MUTED,
             false));
     space(root, 14);
-    full(root, btn(this, "Diclair 0.2.0  ·  Crédits et licences", false, v -> credits()), 50);
+    full(root, btn(this, getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + "  ·  Crédits et licences", false, v -> credits()), 50);
     setContentView(scroll);
   }
 
@@ -262,7 +262,7 @@ public final class SetupActivity extends Activity {
       Models.MAIN.postDelayed(tick, 250);
     }
     step(1, mic, mic ? "Autorisé" : "Nécessaire pour dicter", "Autoriser");
-    step(2, ime, ime ? "Activé dans Android" : "Activer Diclair dans la liste", "Activer");
+    step(2, ime, ime ? "Activé dans Android" : "Activer MédiDicte dans la liste", "Activer");
   }
 
   private void step(int id, boolean ok, String details, String action) {
@@ -279,7 +279,7 @@ public final class SetupActivity extends Activity {
       byte[] b = new byte[4096];
       for (int n; (n = in.read(b)) != -1; ) buf.write(b, 0, n);
       new AlertDialog.Builder(this)
-          .setTitle("Diclair")
+          .setTitle(R.string.app_name)
           .setMessage(new String(buf.toByteArray(), StandardCharsets.UTF_8))
           .setPositiveButton("Fermer", null)
           .show();

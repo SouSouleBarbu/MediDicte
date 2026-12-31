@@ -14,7 +14,7 @@ import java.util.zip.*;
 final class Models {
   static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
   static final Handler MAIN = new Handler(Looper.getMainLooper());
-  static final String BUNDLE = "Diclair-UltiMed-v2.1.zip";
+  static final String BUNDLE = "MediDicte-UltiMed-v2.1.zip";
   static volatile int importing = -1;
   static volatile String status = "";
   private static Engine cached;

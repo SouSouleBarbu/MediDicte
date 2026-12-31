@@ -6,6 +6,9 @@ local.properties
 *.keystore
 *.jks
 *.p12
+*.dpapi
+*.lineage
+*.idsig
 *.apk
 *.onnx
 *.pcm

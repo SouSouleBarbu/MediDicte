@@ -1,0 +1,104 @@
+name: Publication de MédiDicte
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag à reprendre, par exemple v0.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publication-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'SouSouleBarbu/MediDicte'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      REPO: repos/${{ github.repository }}
+      MODEL: MediDicte-UltiMed-v2.1.zip
+      MODEL_SHA: eb67f6f5b132cb10ed9c351a272cacf5d44040fab233f53070b2db3e05ebc0ad
+    steps:
+      - name: Récupérer le brouillon signé pour le commit du tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(gh api "$REPO/git/ref/tags/$TAG" | jq -er '.object | select(.type=="commit") | .sha')
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then test "$commit" = "$GITHUB_SHA"; fi
+          gh api --paginate "$REPO/releases?per_page=100" |
+            jq -se --arg tag "$TAG" --arg sha "$commit" '
+              add | map(select(.tag_name==$tag)) |
+              if length==1 and .[0].target_commitish==$sha then .[0]
+              else error("Brouillon absent ou commit différent. Utiliser tools/Release.ps1.") end' > release.json
+          apk="MediDicte-${TAG#v}.apk"
+          id=$(jq -er --arg name "$apk" '.assets[]|select(.name==$name and .state=="uploaded")|.id' release.json)
+          gh api -H 'Accept: application/octet-stream' "$REPO/releases/assets/$id" > "$apk"
+          hash=$(sha256sum "$apk" | cut -d' ' -f1)
+          jq -e --arg digest "sha256:$hash" --argjson id "$id" '.assets[]|select(.id==$id)|.digest==$digest' release.json
+          if [[ "$TAG" == v0.2.0 ]]; then
+            cp release.json model.json
+          else
+            gh api "$REPO/releases/tags/v0.2.0" > model.json
+          fi
+          jq -e --arg name "$MODEL" --arg sha "sha256:$MODEL_SHA" '
+            .assets[]|select(.name==$name)|.state=="uploaded" and .digest==$sha' model.json
+          printf '%s  %s\n%s  %s\n' "$hash" "$apk" "$MODEL_SHA" "$MODEL" > SHA256SUMS.txt
+
+      - name: Vérifier la signature Android, la rotation et la version
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="MediDicte-${TAG#v}.apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$tools"
+          signer=f1bed7044208319e29d2d2e306b100dc45c4681723a6175bb409fd36ad0d714b
+          old=13fe9aa65f6f8aa049b04e7d3c8f87d080956bcd7a91801281cebeb2eed18dad
+          "$tools" verify --print-certs "$apk" > cert.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $signer" cert.txt
+          test "$(grep -c 'certificate SHA-256 digest:' cert.txt)" = 1
+          "$tools" lineage --in "$apk" --print-certs > history.txt
+          grep -Fx "Signer #1 in lineage certificate SHA-256 digest: $old" history.txt
+          grep -Fx "Signer #2 in lineage certificate SHA-256 digest: $signer" history.txt
+          "$(dirname "$tools")/aapt" dump badging "$apk" > manifest.txt
+          grep -F "package: name='org.diclair.ime' " manifest.txt | grep -F "versionName='${TAG#v}'"
+          grep -Fx "application-label:'MédiDicte'" manifest.txt
+          if grep -q '^application-debuggable' manifest.txt; then exit 1; fi
+
+      - name: Joindre les empreintes et rendre la préversion publique
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          id=$(jq -er '.id' release.json)
+          if ! jq -e '.assets | any(.name=="SHA256SUMS.txt")' release.json; then
+            jq -e '.draft' release.json
+            curl --fail-with-body --silent --show-error \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: text/plain' \
+              --data-binary @SHA256SUMS.txt \
+              "https://uploads.github.com/$REPO/releases/$id/assets?name=SHA256SUMS.txt" > /dev/null
+          fi
+          gh api "$REPO/releases/$id" > checked.json
+          commit=$(gh api "$REPO/git/ref/tags/$TAG" --jq .object.sha)
+          sums="sha256:$(sha256sum SHA256SUMS.txt | cut -d' ' -f1)"
+          jq -e --arg sha "$commit" --arg digest "$sums" --arg tag "$TAG" --slurpfile before release.json '
+            .tag_name==$tag and .target_commitish==$sha and .target_commitish==$before[0].target_commitish and
+            (.assets | any(.name=="SHA256SUMS.txt" and .state=="uploaded" and .digest==$digest)) and
+            ([.assets[] | select(.name!="SHA256SUMS.txt") | [.id,.name,.digest,.state]] ==
+             [$before[0].assets[] | select(.name!="SHA256SUMS.txt") | [.id,.name,.digest,.state]]) and
+            (.assets | length==(if $tag=="v0.2.0" then 3 else 2 end))' checked.json
+          if jq -e '.draft' checked.json; then
+            gh api --method PATCH "$REPO/releases/$id" -F draft=false -F prerelease=true --jq .html_url
+          fi

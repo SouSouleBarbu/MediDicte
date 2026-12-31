@@ -39,7 +39,7 @@ public final class LocalCheck extends Instrumentation {
           "micGranted", c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == 0);
       out.putBoolean(
           "internetDenied", c.checkSelfPermission(android.Manifest.permission.INTERNET) != 0);
-      try (InputStream in = getContext().getAssets().open("diclair-test.pcm");
+      try (InputStream in = getContext().getAssets().open("medidicte-test.pcm");
           ByteArrayOutputStream data = new ByteArrayOutputStream()) {
         byte[] b = new byte[16384];
         for (int n; (n = in.read(b)) != -1; ) data.write(b, 0, n);

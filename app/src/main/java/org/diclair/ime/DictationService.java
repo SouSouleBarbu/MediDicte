@@ -226,7 +226,7 @@ public class DictationService extends InputMethodService {
     } else if (!Models.ready(this) || !permitted()) {
       show(
           Phase.SETUP,
-          permitted() ? "Importe le modèle UltiMed." : "Autorise le microphone dans Diclair.",
+          permitted() ? "Importe le modèle UltiMed." : "Autorise le microphone dans MédiDicte.",
           "Configuration nécessaire",
           "Configurer");
     } else {
@@ -357,7 +357,7 @@ public class DictationService extends InputMethodService {
     stopping = false;
     Arrays.fill(meter.points, 0);
     show(Phase.RECORD, "Je t’écoute…", "Touche « Terminer » à la fin de la dictée", "Terminer");
-    Thread t = new Thread(() -> capture(id), "Diclair-micro");
+    Thread t = new Thread(() -> capture(id), "MediDicte-micro");
     t.start();
   }
 

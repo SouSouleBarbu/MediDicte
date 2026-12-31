@@ -97,13 +97,13 @@ final class Ui {
   static LinearLayout brand(Context c, boolean small) {
     LinearLayout l = row(c);
     ImageView i = new ImageView(c);
-    i.setImageResource(R.drawable.ic_diclair);
+    i.setImageResource(R.drawable.ic_medidicte);
     int d = dp(c, small ? 30 : 42);
     i.setBackground(bg(c, INK, small ? 10 : 14));
     i.setClipToOutline(true);
     l.addView(i, d, d);
     space(l, 10);
-    l.addView(label(c, "Diclair", small ? 19 : 25, INK, true));
+    l.addView(label(c, c.getString(R.string.app_name), small ? 18 : 25, INK, true));
     return l;
   }
 }
