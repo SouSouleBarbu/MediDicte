@@ -27,6 +27,8 @@ public class DictationService extends InputMethodService {
     WAIT
   }
 
+  private Typing typing;
+  private boolean onBoard;
   private Phase phase = Phase.IDLE;
   private LinearLayout panel;
   private TextView message, badge, detail;
@@ -74,6 +76,7 @@ public class DictationService extends InputMethodService {
         @Override
         public void onReceive(Context context, Intent intent) {
           if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+            if(typing!=null)typing.forget();
             discard();
             if (panel != null) reset();
           }
@@ -83,6 +86,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onCreate() {
     super.onCreate();
+    Models.ensureBundle(this);
     IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
     if (Build.VERSION.SDK_INT >= 33)
       registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -101,7 +105,7 @@ public class DictationService extends InputMethodService {
 
   @Override
   public View onCreateInputView() {
-    if (panel != null) discard();
+    if (panel != null) { discard(); if(typing!=null)typing.forget(); }
     getWindow().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     panel = col(this);
     panel.setBackgroundColor(PAPER);
@@ -111,7 +115,7 @@ public class DictationService extends InputMethodService {
     badge = label(this, "", 12, JADE, true);
     row.addView(badge);
     space(row, 6);
-    Button back = btn(this, "Clavier", false, v -> leave());
+    Button back = btn(this, "AZERTY", false, v -> {if(phase==Phase.LOCKED)leave();else toBoard();});
     back.setOnLongClickListener(
         v -> {
           discard();
@@ -119,7 +123,7 @@ public class DictationService extends InputMethodService {
           picker();
           return true;
         });
-    back.setContentDescription("Revenir au clavier précédent. Appui long pour choisir un clavier.");
+    back.setContentDescription("Afficher le clavier AZERTY. Appui long pour choisir un clavier.");
     row.addView(back, WRAP_CONTENT, dp(this, 46));
     panel.addView(row);
     space(panel, 8);
@@ -154,13 +158,19 @@ public class DictationService extends InputMethodService {
     flex(action, primary, 56, 1.55f);
     panel.addView(action);
     reset();
-    return panel;
+    LinearLayout all=col(this);
+    all.addView(panel,MATCH_PARENT,WRAP_CONTENT);
+    typing=new Typing(this);
+    all.addView(typing.board,MATCH_PARENT,WRAP_CONTENT);
+    displayBoard(!autoVoice());
+    return all;
   }
 
   @Override
   public void onStartInput(EditorInfo info, boolean restarting) {
     super.onStartInput(info, restarting);
     discard();
+    if(typing!=null) { typing.forget(); displayBoard(restarting&&windowVisible ? onBoard : !autoVoice()); }
     start = info.initialSelStart;
     end = info.initialSelEnd;
     if (panel != null) reset();
@@ -170,6 +180,7 @@ public class DictationService extends InputMethodService {
   public void onStartInputView(EditorInfo info, boolean restarting) {
     super.onStartInputView(info, restarting);
     active = true;
+    if(!restarting||!windowVisible)displayBoard(!autoVoice());
     if (target == null) reset();
     autoStartOnce();
   }
@@ -179,6 +190,7 @@ public class DictationService extends InputMethodService {
     super.onUpdateSelection(os, oe, ns, ne, cs, ce);
     start = ns;
     end = ne;
+    if(typing!=null)typing.moved(ns,ne);
     if (target != null && (ns != atStart || ne != atEnd)) {
       discard();
       reset();
@@ -189,6 +201,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onFinishInputView(boolean finishing) {
     active = false;
+    if(typing!=null)typing.forget();
     discard();
     super.onFinishInputView(finishing);
   }
@@ -196,6 +209,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onFinishInput() {
     active = false;
+    if(typing!=null)typing.forget();
     discard();
     super.onFinishInput();
   }
@@ -205,6 +219,7 @@ public class DictationService extends InputMethodService {
     windowVisible = false;
     opened = false;
     active = false;
+    if(typing!=null)typing.forget();
     discard();
     super.onWindowHidden();
   }
@@ -221,12 +236,13 @@ public class DictationService extends InputMethodService {
   private void autoStartOnce() {
     if (!active || !windowVisible || opened || panel == null) return;
     opened = true;
-    if (phase == Phase.IDLE && target == null) record();
+    if (!onBoard && phase == Phase.IDLE && target == null) record();
   }
 
   @Override
   public void onDestroy() {
     active = false;
+    if(typing!=null)typing.forget();
     discard();
     unregisterReceiver(screenOff);
     Models.WORKER.execute(Models::unload);
@@ -294,6 +310,37 @@ public class DictationService extends InputMethodService {
     tint(primary, rec ? RED : busy ? PALE : JADE, busy ? MUTED : WHITE);
   }
 
+  boolean autoVoice(){return getSharedPreferences("azerty",0).getBoolean("auto",false);}
+  int cursor(){return start==end?start:-1;}
+  void showPicker(){picker();}
+  void openOptions(){startActivity(new Intent(this,SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+  InputConnection typingConnection(){
+    EditorInfo field=getCurrentInputEditorInfo();
+    if(!active||!windowVisible||!onBoard||!deviceReady()||field==null||EditorRules.protectedField(field.inputType))return null;
+    return getCurrentInputConnection();
+  }
+  private void displayBoard(boolean showKeys){
+    if(typing==null)return;
+    EditorInfo field=getCurrentInputEditorInfo();
+    onBoard=showKeys&&field!=null&&!EditorRules.protectedField(field.inputType);
+    if(onBoard)typing.board.start(field,false);
+    typing.board.setVisibility(onBoard?View.VISIBLE:View.GONE);
+    panel.setVisibility(onBoard?View.GONE:View.VISIBLE);
+    Window w=getWindow().getWindow();
+    w.setNavigationBarColor(onBoard?typing.board.paper:PAPER);
+    View decor=w.getDecorView();
+    int flags=decor.getSystemUiVisibility();
+    boolean light=!onBoard||Color.luminance(typing.board.paper)>.5f;
+    decor.setSystemUiVisibility(light?flags|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:flags&~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  }
+  void toBoard(){
+    discard();reset();opened=true;displayBoard(true);
+  }
+  void toVoice(){
+    if(typingConnection()==null)return;
+    typing.forget();discard();reset();opened=true;displayBoard(false);
+    if(phase==Phase.IDLE)record();
+  }
   private void picker() {
     getSystemService(InputMethodManager.class).showInputMethodPicker();
   }
@@ -588,6 +635,8 @@ public class DictationService extends InputMethodService {
     discard();
     reset();
     if (connection.commitText(EditorRules.insertion(before, text), 1)) {
+      toBoard();
+      typing.remember(text);
       message.setText("Texte inséré");
       detail.setText("Relis le texte dans ton application.");
     } else fail("Insertion refusée par l’application.");

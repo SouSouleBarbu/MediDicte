@@ -1,0 +1,286 @@
+package org.diclair.ime;
+
+import android.content.*;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import java.util.*;
+
+final class Azerty extends View {
+  interface Host {
+    void action(String value);
+    void glide(float[] coords,int shift);
+  }
+  static final int HOLD_MS=200;
+  static final String[] ABC={"azertyuiop","qsdfghjklm","wxcvbn'"};
+  static final String[] ALT={"%\\|=[]<>{}","@#€_&-+()/","*\"':;!?"};
+  final Host host;
+  final SharedPreferences prefs;
+  final int paper,key,ink,muted,extra,accent,deep,line,glow;
+  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+  final Paint letters=new Paint(Paint.ANTI_ALIAS_FLAG);
+  final ArrayList<Key> keys=new ArrayList<>();
+  final Path path=new Path();
+  final float[] points=new float[12000];
+  String[] suggestions={};
+  String note="";
+  boolean warn,dragging,held,repeat,sliding,privateMode;
+  int mode,shift,count,action,popupIndex;
+  long downAt,lastShift;
+  float sx,sy,downX,downY,slideX,edge,pitch,nav;
+  Key pressed;
+  String popup="";
+  float popX,popY,popW;
+  static final class Key {
+    final String title,hint;
+    final RectF rect;
+    final int kind;
+    Key(String t,String h,float x,float y,float w,float height,int k){
+      title=t;hint=h;rect=new RectF(x,y,x+w,y+height);kind=k;
+    }
+  }
+  Azerty(Context c,Host h) {
+    super(c);host=h;prefs=c.getSharedPreferences("azerty",0);
+    boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+    paper=dark?0xff11212b:0xffe1edf4;key=dark?0xff293e4a:Color.WHITE;
+    ink=dark?0xfff0f8ff:0xff162f43;muted=dark?0xffacc7d7:0xff46677b;
+    extra=dark?0xff304f5a:0xffc0dce5;accent=dark?0xff83e5d6:0xff006b65;
+    deep=dark?0xff094b48:0xff004d4c;line=dark?0xff1a2e3b:0xffcbdce5;glow=dark?0xff3d6c73:0xffa4ded9;
+    setBackgroundColor(paper);
+    letters.setTextAlign(Paint.Align.CENTER);setClickable(true);
+    setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
+    setContentDescription("Clavier français AZERTY, glissement et dictée");
+    setOnApplyWindowInsetsListener((v,i)->{int inset=i.getSystemWindowInsetBottom();if(inset!=nav){nav=inset;requestLayout();}return i;});
+    Glide.prepare(c,()->{if(isAttachedToWindow())invalidate();});
+  }
+  void start(EditorInfo f,boolean restricted){
+    cancelTouch();privateMode=restricted;mode=0;shift=0;
+    action=f==null||(f.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0?EditorInfo.IME_ACTION_NONE:f.imeOptions&EditorInfo.IME_MASK_ACTION;
+    setChoices(new String[0],false);build();
+  }
+  void setChoices(String[] words,boolean uncertain){
+    suggestions=words;warn=uncertain;note="";invalidate();
+  }
+  void notice(String s){note=s;invalidate();removeCallbacks(clear);postDelayed(clear,2000);}
+  final Runnable clear=()->{note="";invalidate();};
+  void resetCase(){if(shift==1){shift=0;build();}}
+  @Override protected void onMeasure(int ws,int hs){
+    int w=MeasureSpec.getSize(ws);float density=getResources().getDisplayMetrics().density;
+    float scale=Math.min(w/1080f,density/2.625f);
+    int h=Math.round(Math.max(914*scale,1065*scale-(nav>0?nav:24*density)));
+    int cap=Math.round(getResources().getDisplayMetrics().heightPixels*.49f);
+    setMeasuredDimension(w,resolveSize(Math.min(h,cap),hs));
+  }
+  @Override protected void onSizeChanged(int w,int h,int ow,int oh){
+    sx=w/1080f;
+    float scale=Math.min(sx,getResources().getDisplayMetrics().density/2.625f);
+    sy=Math.min(scale,h/914f);
+    setSystemGestureExclusionRects(Collections.singletonList(new Rect(0,0,w,h)));
+    build();
+  }
+  float pos(float col){return edge+col*pitch+7;}
+  void add(String k,String hint,float col,float units,float y,float h,int type){
+    keys.add(new Key(k,hint,pos(col),y,pitch*units-14,h,type));
+  }
+  String part(String s,int i){return s.substring(i,i+1);}
+  void row(String data,String hints,int start,float y,float h){
+    int i=0;
+    for(int cp:data.codePoints().toArray()){
+      String k=new String(Character.toChars(cp));
+      if(mode==0&&shift>0)k=k.toUpperCase(Locale.FRANCE);
+      add(k,i<hints.length()?part(hints,i):"",start==0?i:i+1.5f,1,y,h,0);i++;
+    }
+  }
+  void build(){
+    keys.clear();edge=prefs.getBoolean("wide",false)?77:5; pitch=(1080-2*edge)/10;
+    if(mode==0){
+      row("1234567890","",0,148,122);
+      row(ABC[0],ALT[0],0,291,129);
+      row(ABC[1],ALT[1],0,443,130);
+      row(ABC[2],ALT[2],1,596,130);
+      add("shift","",0,1.5f,596,130,1);
+    }else{
+      String[] lines=mode==1?new String[]{"1234567890",ALT[1],ALT[2]}:
+        mode==2?new String[]{ALT[0],"~^\u0060±×÷°µ§©","…«»≤≥→‰"}:
+        mode==3?new String[]{"😀😊😂😉😍👍🙏💚🙂😁","😅😎🙃🥰😬🤔😴😢😮😇","✅✨🎉👋👌👏💪"}:
+        new String[]{"1234567890","+-×÷=%,.:/","(-)°µ²³"};
+      row(lines[0],"",0,148,150);row(lines[1],"",0,348,150);row(lines[2],"",1,548,151);
+      add(mode==1?"=\\<":"?123","",0,1.5f,548,151,1);
+    }
+    add("del","",8.5f,1.5f,mode==0?596:548,mode==0?130:151,1);
+    add(mode==0?"?123":"ABC","",0,1.5f,749,137,2);
+    add(",","",1.5f,1,749,137,1);
+    add(mode==0?"smile":"pad","",2.5f,1,749,137,0);
+    add("space","",3.5f,4,749,137,0);
+    add(".","",7.5f,1,749,137,1);
+    add("return","",8.5f,1.5f,749,137,3);invalidate();
+  }
+  void text(Canvas c,String s,float x,float y,float size,int color,float width,boolean bold){
+    letters.setColor(color);letters.setTypeface(bold?Typeface.create("sans-serif-medium",0):Typeface.DEFAULT);
+    letters.setTextSize(size);float real=letters.measureText(s);
+    if(real>width)letters.setTextSize(size*width/real);
+    c.drawText(s,x,y-(letters.ascent()+letters.descent())*.5f,letters);
+  }
+  void fill(Canvas c,RectF rect,float radius,int color){
+    p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(rect,radius,radius,p);
+  }
+  void stroke(int color,float width){
+    p.setStrokeWidth(width);p.setColor(color);p.setStyle(Paint.Style.STROKE);
+    p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
+  }
+  void lines(Canvas c,float... xy){Path a=new Path();a.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)a.lineTo(xy[i],xy[i+1]);c.drawPath(a,p);}
+  void icon(Canvas c,String k,float x,float y,int color){
+    c.save();c.translate(x,y);stroke(color,5.4f);
+    switch(k){
+      case "shift":lines(c,0,-26,27,3,13,3,13,23,-13,23,-13,3,-27,3,0,-26);if(shift>0){p.setStyle(Paint.Style.FILL);c.drawRect(-10,1,10,21,p);if(shift==2)c.drawRect(-15,30,15,35,p);}break;
+      case "del":lines(c,-32,0,-15,-24,29,-24,29,24,-15,24,-32,0);lines(c,-4,-9,14,9);lines(c,-4,9,14,-9);break;
+      case "smile":c.drawCircle(0,0,24,p);p.setStrokeWidth(7);c.drawPoint(-8,-6,p);c.drawPoint(8,-6,p);p.setStrokeWidth(4);c.drawArc(-12,-7,12,12,18,144,false,p);break;
+      case "return":
+        if(action==EditorInfo.IME_ACTION_SEARCH){c.drawCircle(-5,-5,18,p);lines(c,9,9,25,25);}
+        else if(action==EditorInfo.IME_ACTION_DONE)lines(c,-22,1,-7,16,24,-16);
+        else if(action==EditorInfo.IME_ACTION_GO||action==EditorInfo.IME_ACTION_SEND||action==EditorInfo.IME_ACTION_NEXT){lines(c,-24,0,24,0);lines(c,5,-18,24,0,5,18);}
+        else {lines(c,24,-16,24,8,-23,8);lines(c,-9,-6,-23,8,-9,22);}break;
+      case "pad":text(c,"1 2",0,-14,31,color,64,true);text(c,"3 4",0,15,31,color,64,true);break;
+      case "mic":fill(c,new RectF(-8,-24,8,7),8,color);stroke(color,4.5f);c.drawArc(-17,-18,17,16,0,180,false,p);lines(c,0,16,0,24);break;
+      case "grid":for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)fill(c,new RectF(i*13-10,j*13-10,i*13+10,j*13+10),5,color);break;
+      case "left":lines(c,8,-17,-9,0,8,17);break;
+      case "right":lines(c,-8,-17,9,0,-8,17);break;
+      case "paste":c.drawRoundRect(-17,-18,17,22,4,4,p);fill(c,new RectF(-9,-25,9,-12),4,color);stroke(color,3);lines(c,-8,0,8,0);lines(c,-8,9,3,9);break;
+      case "settings":for(int i=0;i<3;i++){float yy=i*15-15,xx=i==1?9:-9;stroke(color,4);lines(c,-19,yy,19,yy);p.setStyle(Paint.Style.FILL);c.drawCircle(xx,yy,6,p);}break;
+      case "undo":lines(c,-7,-17,-21,-4,-7,9);lines(c,-21,-4,9,-4);c.drawArc(-3,-4,21,20,270,180,false,p);lines(c,9,20,-7,20);break;
+    }c.restore();
+  }
+  static final String[] TOOLS={"grid","undo","left","right","paste","settings","mic"};
+  @Override protected void onDraw(Canvas c){
+    super.onDraw(c);if(sx<=0||sy<=0)return;c.save();c.scale(sx,sy);
+    if(!note.isEmpty())text(c,note,540,65,41,ink,985,true);
+    else if(suggestions.length!=0){
+      float span=936f/suggestions.length;
+      for(int n=0;n<suggestions.length;n++){
+        if(n==0){fill(c,new RectF(12,13,span-4,115),44,extra);}
+        text(c,suggestions[n],span*(n+.5f),64,44,n==0?accent:ink,span-33,n==0);
+      }
+      if(warn){p.setColor(accent);p.setStyle(Paint.Style.FILL);c.drawCircle(38,33,7,p);}
+      icon(c,"undo",1008,64,accent);
+    }else{
+      for(int i=0;i<7;i++){
+        float x=59+i*160;
+        if(i==6)fill(c,new RectF(x-45,18,x+45,108),45,accent);
+        icon(c,TOOLS[i],x,63,i==6?paper:i==1?muted:ink);
+      }
+    }
+    for(Key k:keys){
+      RectF r=k.rect;float x=r.centerX(),y=r.centerY(),radius=k.kind>1?72:18;
+      boolean highlighted=pressed==k&&!dragging;
+      int bg=k.kind==3?accent:k.kind!=0?extra:key, fg=k.kind==3?paper:k.kind!=0?accent:ink;
+      c.save();c.translate(0,2);fill(c,r,radius,line);c.restore();
+      fill(c,r,radius,highlighted?glow:bg);if(highlighted)fg=ink;
+      if(k.title.equals("space"))text(c,"Français",x,y+1,30,muted,r.width()-20,false);
+      else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
+        text(c,k.title,x,y-1,k.title.length()>2?45:70,fg,r.width()-13,false);
+      }else icon(c,k.title,x,y,fg);
+      if(!k.hint.isEmpty())text(c,k.hint,r.right-16,r.top+22,27,muted,28,true);
+    }
+    if(dragging){stroke(0xaa00988b,15);c.drawPath(path,p);}
+    if(held&&!popup.isEmpty()){
+      fill(c,new RectF(popX-5,popY-5,popX+popW*popup.length()+5,popY+119),22,deep);
+      for(int i=0;i<popup.length();i++){
+        if(i==popupIndex)fill(c,new RectF(popX+i*popW,popY,popX+(i+1)*popW,popY+114),18,glow);
+        text(c,part(popup,i),popX+popW*(i+.5f),popY+57,55,i==popupIndex?ink:Color.WHITE,popW-8,false);
+      }
+    }
+    c.restore();
+  }
+  Key hit(float x,float y){
+    for(Key k:keys)if(x>=k.rect.left-7&&x<=k.rect.right+7&&y>=k.rect.top-12&&y<=k.rect.bottom+12)return k;
+    return null;
+  }
+  boolean letter(){return pressed!=null&&mode==0&&pressed.title.length()==1&&Character.isLetter(pressed.title.charAt(0));}
+  void feedback(){performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);}
+  final Runnable holding=this::hold;
+  void hold(){
+    if(pressed==null||dragging||sliding)return;
+    String k=pressed.title.toLowerCase(Locale.FRANCE);
+    if(k.equals("del")){repeat=true;host.action("del");postDelayed(holding,62);return;}
+    if(k.equals("space")){held=true;feedback();host.action("grid");return;}
+    if(k.equals("return")){held=true;feedback();host.action("\n");return;}
+    String accents=switch(k){
+      case "a"->"àâäæ";case "e"->"éèêë";case "i"->"îï";case "o"->"ôœö";
+      case "u"->"ùûü";case "c"->"ç";case "y"->"ÿ";case "."->"…?!:;";case ","->"«»";
+      case "0"->"°";case "2"->"²";case "3"->"³";case "m"->"µ";default->"";
+    };
+    popup=pressed.hint+(shift>0?accents.toUpperCase(Locale.FRANCE):accents);
+    if(popup.isEmpty())return;
+    if(pressed.rect.centerX()>540)popup=new StringBuilder(popup).reverse().toString();
+    popW=105;popupIndex=pressed.rect.centerX()>540?popup.length()-1:0;
+    popX=Math.max(9,Math.min(1071-popW*popup.length(),pressed.rect.centerX()-popW*(popupIndex+.5f)));
+    popY=pressed.rect.top-132;held=true;feedback();invalidate();
+  }
+  void cancelTouch(){
+    removeCallbacks(holding);pressed=null;repeat=false;sliding=false;held=false;dragging=false;path.reset();
+    Arrays.fill(points,0,count,0);count=0;popup="";invalidate();
+  }
+  @Override protected void onDetachedFromWindow(){cancelTouch();removeCallbacks(clear);super.onDetachedFromWindow();}
+  void point(float x,float y,long t){
+    if(count+3>points.length)return;
+    if(count==0)path.moveTo(x,y);else path.lineTo(x,y);
+    points[count++]=Math.round(48f+108f*((x-edge)/pitch-.5f));
+    points[count++]=Math.round(69f+161f*(y-355.5f)/152.5f);
+    points[count++]=t-downAt;
+  }
+  void tap(String k){
+    switch(k){
+      case "shift":
+        long now=SystemClock.uptimeMillis();shift=(shift==1&&now-lastShift<360)?2:shift>0?0:1;lastShift=now;build();break;
+      case "?123":mode=1;build();break;
+      case "ABC":mode=0;build();break;
+      case "=\\<":mode=2;build();break;
+      case "smile":mode=3;build();break;
+      case "pad":mode=mode==4?1:4;build();break;
+      case "space":host.action(" ");if(mode!=0){mode=0;build();}break;
+      default:host.action(k);if(!k.equals("del"))resetCase();
+    }
+  }
+  @Override public boolean onTouchEvent(MotionEvent event){
+    if(sx<=0||sy<=0)return false;float x=event.getX()/sx,y=event.getY()/sy;int a=event.getActionMasked();
+    if(a==MotionEvent.ACTION_CANCEL||event.getPointerCount()!=1){cancelTouch();return true;}
+    if(a==MotionEvent.ACTION_DOWN){
+      cancelTouch();downX=slideX=x;downY=y;downAt=event.getEventTime();
+      if(y<135){
+        if(!note.isEmpty()){note="";invalidate();return true;}
+        String code=suggestions.length==0?TOOLS[Math.min(6,Math.max(0,Math.round((x-59)/160)))]:x>=936?"undo":"choice"+Math.max(0,Math.min(suggestions.length-1,(int)(x*suggestions.length/936)));
+        pressed=new Key(code,"",0,0,1080,135,0);return true;
+      }
+      pressed=hit(x,y);if(pressed==null)return true;
+      if(letter())point(x,y,downAt);
+      if(pressed.title.equals("del")){feedback();host.action("del");postDelayed(holding,400);}
+      else postDelayed(holding,HOLD_MS);
+      invalidate();return true;
+    }
+    if(pressed==null)return true;
+    if(held&&!popup.isEmpty()){
+      if(Math.abs(x-downX)>38||y<pressed.rect.top-10)
+        popupIndex=Math.min(popup.length()-1,Math.max(0,(int)((x-popX)/popW)));
+    }else if(!held){
+      if(pressed.title.equals("space")&&Math.abs(x-downX)>27){
+        sliding=true;removeCallbacks(holding);
+        int delta=(int)((x-slideX)/32);if(delta!=0){host.action(delta>0?"right":"left");slideX=x;}
+      }
+      if(letter()&&!privateMode){
+        if(Math.hypot((x-downX)*108/pitch,y-downY)>53){dragging=true;removeCallbacks(holding);}
+        for(int i=0;i<event.getHistorySize();i++)point(event.getHistoricalX(i)/sx,event.getHistoricalY(i)/sy,event.getHistoricalEventTime(i));
+        point(x,y,event.getEventTime());
+      }
+    }
+    if(a==MotionEvent.ACTION_UP){
+      removeCallbacks(holding);
+      if(held){if(!popup.isEmpty()){host.action(part(popup,popupIndex));resetCase();}}
+      else if(dragging&&count>=9){feedback();host.glide(Arrays.copyOf(points,count),shift);resetCase();}
+      else if(!sliding&&!pressed.title.equals("del")&&(pressed.rect.top>0||y<135)){feedback();tap(pressed.title);}
+      cancelTouch();
+    }
+    invalidate();return true;
+  }
+}

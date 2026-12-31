@@ -2,5 +2,6 @@
     android:settingsActivity="org.diclair.ime.SetupActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype android:imeSubtypeLocale="fr_FR" android:languageTag="fr-FR"
-        android:imeSubtypeMode="voice" android:label="@string/ime_label" />
+        android:imeSubtypeMode="keyboard" android:label="@string/ime_label" />
 </input-method>
+

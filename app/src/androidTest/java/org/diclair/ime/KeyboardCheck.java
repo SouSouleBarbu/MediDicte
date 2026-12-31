@@ -47,6 +47,66 @@ final class KeyboardCheck extends DictationService {
     return editor;
   }
 
+  @Override boolean autoVoice(){return true;}
+  private static void finger(Azerty view,int action,float x,float y,long since,long now) {
+    MotionEvent event=MotionEvent.obtain(since,now,action,x*view.sx,y*view.sy,0);
+    view.onTouchEvent(event);event.recycle();
+  }
+  static void checkBoard(Instrumentation test,Bundle out) throws Exception {
+    AtomicReference<KeyboardCheck> holder=new AtomicReference<>();
+    AtomicReference<Azerty> board=new AtomicReference<>();
+    AtomicReference<Throwable> fail=new AtomicReference<>();
+    CountDownLatch init=new CountDownLatch(1);
+    test.runOnMainSync(()->{
+      try{
+        KeyboardCheck k=new KeyboardCheck(test.getTargetContext());holder.set(k);k.toBoard();k.onWindowShown();
+        Typing typing=(Typing)k.field("typing").get(k);Azerty v=typing.board;board.set(v);
+        k.capture(test,"keys");Glide.prepare(test.getTargetContext(),init::countDown);
+      }catch(Throwable e){fail.set(e);init.countDown();}
+    });
+    if(!init.await(15,TimeUnit.SECONDS))throw new AssertionError("Moteur non prêt");
+    if(fail.get()!=null)throw new Exception(fail.get());
+    if(!Glide.ready())throw new AssertionError("JNI: assets");
+    Azerty v=board.get();KeyboardCheck k=holder.get();
+    test.runOnMainSync(()->{
+      long t=SystemClock.uptimeMillis();finger(v,0,58,208,t,t);finger(v,1,58,208,t,t+40);
+      finger(v,0,1020,508,t,t);v.hold();finger(v,1,1020,508,t,t+210);
+    });
+    if(!"1/".contentEquals(k.editor.getEditable())||Azerty.HOLD_MS!=200)throw new AssertionError("Chiffre et symbole");
+    out.putString("numberAndSymbol","PASS");
+    test.runOnMainSync(()->{
+      k.editor.getEditable().clear();k.editor.commitText("traitement par ",1);
+      k.onUpdateSelection(0,0,15,15,-1,-1);
+      String w="metformine";long t=SystemClock.uptimeMillis();
+      float lastX=0,lastY=0;
+      for(int i=0;i<w.length();i++){
+        for(Azerty.Key key:v.keys)if(key.title.equals(w.substring(i,i+1))){
+          float x=key.rect.centerX(),y=key.rect.centerY();
+          if(i==0)finger(v,0,x,y,t,t);
+          else for(int j=1;j<=9;j++)finger(v,2,lastX+(x-lastX)*j/9,lastY+(y-lastY)*j/9,t,t+((i-1)*9+j)*11);
+          lastX=x;lastY=y;
+        }
+      }
+      finger(v,1,lastX,lastY,t,t+920);
+    });
+    CountDownLatch read=new CountDownLatch(1);
+    Glide.prepare(test.getTargetContext(),read::countDown);
+    if(!read.await(8,TimeUnit.SECONDS))throw new AssertionError("Geste expiré");
+    test.runOnMainSync(()->{
+      try{
+        k.capture(test,"predictions");
+        if(!"traitement par metformine".contentEquals(k.editor.getEditable())||v.suggestions.length<2)
+          throw new AssertionError("Départ M: "+k.editor.getEditable());
+        k.onUpdateSelection(15,15,25,25,-1,-1);
+        v.host.action("undo");
+        if(!"traitement par ".contentEquals(k.editor.getEditable()))throw new AssertionError("annulation");
+        k.onWindowHidden();
+      }catch(Throwable e){fail.set(e);}
+    });
+    if(fail.get()!=null)throw new Exception(fail.get());
+    out.putString("metformineSwipeAndUndo","PASS");
+  }
+
   private short[] recording;
   private boolean unlocked = true;
 
@@ -279,3 +339,4 @@ final class KeyboardCheck extends DictationService {
     if (error.get() != null) throw new Exception(error.get());
   }
 }
+

@@ -8,8 +8,8 @@ android {
         applicationId 'org.diclair.ime'
         minSdk 29
         targetSdk 35
-        versionCode 5
-        versionName '0.3.1'
+        versionCode 6
+        versionName '0.4.0'
         testInstrumentationRunner 'org.diclair.ime.LocalCheck'
         ndk { abiFilters 'arm64-v8a' }
     }
@@ -17,6 +17,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    androidResources { noCompress += ['zip', 'bin'] }
     buildFeatures { buildConfig true }
     buildTypes {
         debug { applicationIdSuffix '.debug' }
@@ -27,3 +28,4 @@ dependencies {
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3'
     testImplementation 'junit:junit:4.13.2'
 }
+

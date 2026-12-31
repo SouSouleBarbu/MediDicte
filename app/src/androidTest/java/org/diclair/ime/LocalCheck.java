@@ -60,14 +60,10 @@ public final class LocalCheck extends Instrumentation {
       Context c = getTargetContext();
       checkBrand(c, out);
       if (!Models.ready(c)) {
-        File source = Models.staged(c);
-        if (source == null || !source.isFile()) throw new IOException("Missing model ZIP");
-        try (InputStream input = new FileInputStream(source)) {
-          Models.install(c, input);
-        }
-        if (!Models.ready(c)) throw new IOException("Incomplete import");
-        source.delete();
+        try(InputStream input=c.getAssets().open(Models.BUNDLE)) {Models.install(c,input);}
+        if(!Models.ready(c))throw new IOException("Incomplete import");
       }
+      KeyboardCheck.checkBoard(this,out);
       boolean enabled = false;
       for (InputMethodInfo i :
           c.getSystemService(InputMethodManager.class).getEnabledInputMethodList())
@@ -122,3 +118,4 @@ public final class LocalCheck extends Instrumentation {
     }
   }
 }
+

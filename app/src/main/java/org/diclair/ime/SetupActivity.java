@@ -30,6 +30,7 @@ public final class SetupActivity extends Activity {
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    Models.ensureBundle(this);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     getWindow()
         .setSoftInputMode(
@@ -66,6 +67,13 @@ public final class SetupActivity extends Activity {
     subtitle = label(this, "", 15, MUTED, false);
     root.addView(subtitle);
     space(root, 18);
+    LinearLayout controls=col(this);controls.setBackground(bg(this,WHITE,22));pad(controls,16,12);
+    controls.addView(label(this,"Clavier AZERTY",18,INK,true));
+    controls.addView(label(this,"Chiffres visibles  ·  Symboles par appui de 200 ms",13,MUTED,false));
+    option(controls,"Dicter dès l’ouverture","auto",false);
+    option(controls,"Contexte de la phrase et de la dictée","context",true);
+    option(controls,"Élargir les marges latérales","wide",false);
+    root.addView(controls);space(root,12);
     check = col(this);
     check.setBackground(bg(this, WHITE, 22));
     pad(check, 16, 16);
@@ -74,8 +82,7 @@ public final class SetupActivity extends Activity {
     check.addView(
         label(
             this,
-            "Le micro démarre à l’ouverture du clavier. Dicte une phrase fictive puis touche «"
-                + " Terminer ».",
+            "Choisis MédiDicte, glisse sur les lettres ou touche le micro. Après la dictée, « Terminer » ouvre le clavier.",
             14,
             MUTED,
             false));
@@ -87,7 +94,7 @@ public final class SetupActivity extends Activity {
     sample.setTextColor(INK);
     sample.setHintTextColor(MUTED);
     sample.setTextSize(16);
-    sample.setHint("Touche ici pour dicter…");
+    sample.setHint("Essaie une phrase fictive…");
     sample.setSaveEnabled(false);
     sample.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     sample.setInputType(
@@ -157,7 +164,7 @@ public final class SetupActivity extends Activity {
     root.addView(
         label(
             this,
-            "MédiDicte fonctionne hors ligne. Le micro démarre dès l’ouverture du clavier."
+            "Essai personnel non commercial. Tout reste sur le téléphone. Le contexte est oublié à la fermeture du clavier."
                 + " « Terminer » écrit dans le champ actif. Relis les termes, les"
                 + " doses, les unités et les négations. Utilise uniquement les outils autorisés par"
                 + " ton établissement.",
@@ -179,6 +186,13 @@ public final class SetupActivity extends Activity {
     setContentView(scroll);
   }
 
+  private void option(LinearLayout parent,String name,String key,boolean fallback) {
+    SharedPreferences prefs=getSharedPreferences("azerty",0);
+    Switch control=new Switch(this);control.setText(name);control.setTextColor(INK);control.setTextSize(15);
+    control.setSwitchPadding(dp(this,8));control.setMinHeight(dp(this,48));control.setChecked(prefs.getBoolean(key,fallback));
+    control.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean(key,on).apply());
+    parent.addView(control,MATCH_PARENT,WRAP_CONTENT);
+  }
   private void browser(String link) {
     try {
       startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
@@ -189,11 +203,7 @@ public final class SetupActivity extends Activity {
 
   private void action(int id) {
     if (id == 0) {
-      Intent pick =
-          new Intent(Intent.ACTION_OPEN_DOCUMENT)
-              .setType("*/*")
-              .addCategory(Intent.CATEGORY_OPENABLE);
-      startActivityForResult(pick, 17);
+      Models.status=""; Models.ensureBundle(this);refresh();
     } else if (id == 1) {
       if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))
         startActivity(
@@ -251,14 +261,14 @@ public final class SetupActivity extends Activity {
     for (InputMethodInfo i : keyboard.getEnabledInputMethodList())
       if (getPackageName().equals(i.getPackageName())) ime = true;
     boolean ok = model && mic && ime;
-    title.setText(ok ? "Prêt à dicter" : "Préparer la dictée");
+    title.setText(ime ? "Clavier prêt" : "Activer le clavier");
     subtitle.setText(
         ok
-            ? "Français médical  ·  Démarrage automatique"
-            : "Configure ces trois éléments pour dicter en français.");
-    check.setVisibility(ok ? View.VISIBLE : View.GONE);
+            ? "Français médical  ·  Dictée et glissement"
+            : "Le glissement fonctionne sans micro. Active MédiDicte dans Android.");
+    check.setVisibility(View.VISIBLE);
     boolean busy = Models.importing >= 0;
-    modelLinks.setVisibility(!model && !busy ? View.VISIBLE : View.GONE);
+    modelLinks.setVisibility(View.GONE);
     step(
         0,
         model,
@@ -267,7 +277,7 @@ public final class SetupActivity extends Activity {
             : busy
                 ? "Vérification   " + Math.max(0, Models.importing) + " %"
                 : Models.status.isEmpty() ? "Modèle à importer" : Models.status,
-        "Importer");
+        "Réessayer");
     if (busy) {
       buttons[0].setVisibility(View.GONE);
       Models.MAIN.postDelayed(tick, 250);

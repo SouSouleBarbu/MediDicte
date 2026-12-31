@@ -2,6 +2,9 @@
 gradlew text eol=lf
 gradlew.bat text eol=crlf
 *.jar binary
+*.bin binary
+*.so binary
+*.png binary
 *.java text eol=lf
 *.md text eol=lf
 *.xml text eol=lf

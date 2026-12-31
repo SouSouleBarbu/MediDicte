@@ -51,6 +51,20 @@ final class Models {
     }
   }
 
+  static synchronized void ensureBundle(Context context) {
+    if (ready(context) || importing!=-1 || !status.isEmpty()) return;
+    Context c=context.getApplicationContext();
+    importing=0;
+    WORKER.execute(()->{
+      try(InputStream in=c.getAssets().open(BUNDLE,android.content.res.AssetManager.ACCESS_STREAMING)){
+        install(c,in);
+        status="Modèle vérifié";
+      }catch(Exception|OutOfMemoryError problem){
+        status="Vérifie l’espace libre pour le modèle vocal.";
+      }finally{importing=-1;}
+    });
+  }
+
   static synchronized void start(Context context, Uri uri) {
     if (importing != -1 || ready(context)) return;
     Context c = context.getApplicationContext();
