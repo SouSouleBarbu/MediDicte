@@ -119,6 +119,14 @@ final class KeyboardCheck extends DictationService {
   final CountDownLatch endOfSpeech = new CountDownLatch(1);
   final CountDownLatch stopPressed = new CountDownLatch(1);
 
+  // This service double never has a microphone. Simulate the granted state
+  // for the PCM lifecycle test without granting access to the actual sensor.
+  @Override public int checkSelfPermission(String permission) {
+    if(android.Manifest.permission.RECORD_AUDIO.equals(permission))
+      return android.content.pm.PackageManager.PERMISSION_GRANTED;
+    return super.checkSelfPermission(permission);
+  }
+
   @Override
   Input microphone() {
     if (recording == null) throw new AssertionError("This test never records from the device");
@@ -339,4 +347,3 @@ final class KeyboardCheck extends DictationService {
     if (error.get() != null) throw new Exception(error.get());
   }
 }
-

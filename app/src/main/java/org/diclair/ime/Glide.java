@@ -1,69 +1,79 @@
 package org.diclair.ime;
 
 import android.content.Context;
-import android.os.*;
-import java.util.concurrent.*;
-import java.util.*;
-import java.util.regex.*;
+import android.os.Handler;
+import android.os.Looper;
 import java.io.*;
-import java.text.Normalizer;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+/** Offline swipe recognizer. Never reads the surrounding field or the dictated text. */
 final class Glide {
   private static final ExecutorService worker = Executors.newSingleThreadExecutor();
   private static final Handler ui = new Handler(Looper.getMainLooper());
-  private static final Pattern WORD = Pattern.compile("[a-zàâäçéèêëîïœôöûùüÿæ]+(?:'[a-zàâäçéèêëîïœôöûùüÿæ]+)*");
   private static native boolean load(String folder);
-  private static native String recognize(float[] points,String a,String b,String voice,boolean calibrated);
-  private static volatile boolean ready;
-  static boolean ready(){return ready;}
-  private static boolean init(Context context) {
-    if(ready)return true;
-    try {
-      System.loadLibrary("mediglide");
-      File home=new File(context.getNoBackupFilesDir(),"azerty-"+BuildConfig.VERSION_CODE);
-      if(!home.isDirectory()&&!home.mkdirs())return false;
-      for(String name:new String[]{"clinical.txt","drugs.txt","grams.tsv","lex.tsv","tuned.bin"}){
-        File file=new File(home,name);
-        File tmp=new File(home,name+".tmp");
-        try(InputStream in=context.getAssets().open("glide/"+name);OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){
-          byte[] buf=new byte[65536];for(int n;(n=in.read(buf))>0;)out.write(buf,0,n);
-        }
-        if(!tmp.renameTo(file))return false;
+  private static native String candidates(double[] calibrated,boolean reference);
+
+  private static volatile SwipeModel model;
+  static boolean ready(){return model!=null;}
+
+  private static synchronized SwipeModel init(Context app) throws IOException {
+    if(model!=null) return model;
+    System.loadLibrary("mediglide");
+    File home=new File(app.getNoBackupFilesDir(),"azerty-"+BuildConfig.VERSION_CODE);
+    if(!home.isDirectory()&&!home.mkdirs())throw new IOException("Répertoire indisponible");
+    byte[] buf=new byte[65536];
+    for(String name:new String[]{"lex.tsv","libre.bin","model100.bin","substances.txt"}){
+      File file=new File(home,name);
+      File tmp=new File(home,name+".tmp");
+      // Both decoder slots in the native API use the same synthetic reference network.
+      String asset=name.equals("model100.bin")?"libre.bin":name;
+      try(InputStream in=app.getAssets().open("glide/"+asset);OutputStream out=new BufferedOutputStream(new FileOutputStream(tmp))){
+        for(int n;(n=in.read(buf))>0;)out.write(buf,0,n);
       }
-      ready=load(home.getPath());
-    } catch (Exception|LinkageError|OutOfMemoryError problem) {return false;}
-    return ready;
+      if(!tmp.renameTo(file))throw new IOException("Copie du modèle impossible");
+    }
+    if(!load(home.getPath()))throw new IOException("Moteur de glissement indisponible");
+    model=new SwipeModel(home, Glide::candidates);
+    return model;
   }
-  static void prepare(Context c, Runnable callback){
-    Context app=c.getApplicationContext();
-    worker.execute(()->{init(app);ui.post(callback);});
-  }
-  static String normalized(String s){
-    return Normalizer.normalize(s.toLowerCase(Locale.FRANCE).replace('’','\''),Normalizer.Form.NFC);
-  }
-  static String[] context(String s){
-    int cut=Math.max(s.lastIndexOf('\n'),Math.max(s.lastIndexOf('.'),Math.max(s.lastIndexOf('?'),s.lastIndexOf('!'))));
-    Matcher m=WORD.matcher(normalized(s.substring(cut+1)));
-    String a="-",b="-";while(m.find()){a=b;b=m.group();}
-    return new String[]{a,b};
-  }
-  static String memory(String transcript){
-    Matcher m=WORD.matcher(normalized(transcript.substring(Math.max(0,transcript.length()-3000))));
-    StringBuilder result=new StringBuilder(" ");
-    while(m.find())if(m.group().length()>=5)result.append(m.group()).append(' ');
-    return result.toString();
-  }
-  interface Callback {void done(String[] choices,boolean warning);}
-  static void run(Context c,float[] points,String[] prompt,String spoken,boolean calibrated,Callback callback) {
+
+  static void prepare(Context c,Runnable callback) {
     Context app=c.getApplicationContext();
     worker.execute(()->{
-      String output=null;
-      try{if(init(app))output=recognize(points,prompt[0],prompt[1],spoken,calibrated);}
-      catch(RuntimeException|LinkageError|OutOfMemoryError ignored){}
-      finally{Arrays.fill(points,0);}
-      String[] parts=output==null?new String[0]:output.split("\t");
-      String[] choices=parts.length<2?new String[0]:Arrays.copyOfRange(parts,1,parts.length);
-      ui.post(()->callback.done(choices,parts.length>0&&parts[0].equals("1")));
+      try { init(app); }
+      catch(IOException|RuntimeException|LinkageError|OutOfMemoryError ignored) { /* ready() stays false */ }
+      ui.post(callback);
+    });
+  }
+
+  static SwipeModel.Profile profile(boolean calibrated) {
+    return SwipeModel.Profile.NONE;
+  }
+
+  // Serialise test replays with the worker because the two native decoders reuse scratch arrays.
+  private static synchronized SwipeModel.Result decode(Context app,float[] points,SwipeModel.Profile profile) throws IOException {
+    return init(app).decode(points,profile);
+  }
+
+  /** For the instrumentation runner only. Inputs are uncalibrated x,y,time triples on the canonical board. */
+  static String[] replay(Context c,float[] points,boolean pixel) throws IOException {
+    return decode(c.getApplicationContext(),points,pixel? SwipeModel.Profile.PIXEL:SwipeModel.Profile.SAMSUNG).words;
+  }
+
+  interface Callback {void done(String[] choices,boolean warning);}
+
+  static void run(Context c,float[] points,boolean calibrated,Callback callback) {
+    Context app=c.getApplicationContext();
+    worker.execute(()->{
+      SwipeModel.Result result;
+      try { result=decode(app,points,profile(calibrated)); }
+      catch(IOException|RuntimeException|LinkageError|OutOfMemoryError ignored) {
+        result=new SwipeModel.Result(new String[0],false);
+      } finally { Arrays.fill(points,0); }
+      SwipeModel.Result safe=result;
+      ui.post(()->callback.done(safe.words,safe.warning));
     });
   }
 }

@@ -71,9 +71,13 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"Clavier AZERTY",18,INK,true));
     controls.addView(label(this,"Chiffres visibles  ·  Symboles par appui de 200 ms",13,MUTED,false));
     option(controls,"Dicter dès l’ouverture","auto",false);
-    option(controls,"Contexte de la phrase et de la dictée","context",true);
+    controls.addView(label(this,"Glissement · Un point sur la suggestion indique une hésitation du moteur.",13,MUTED,false));
     option(controls,"Élargir les marges latérales","wide",false);
     root.addView(controls);space(root,12);
+    full(root,btn(this,"Commandes de dictée",false,v->startActivity(new Intent(this,DictationHelpActivity.class))),54);
+    space(root,8);
+    full(root,btn(this,"Journal et sauvegardes",false,v->startActivity(new Intent(this,JournalActivity.class))),54);
+    space(root,14);
     check = col(this);
     check.setBackground(bg(this, WHITE, 22));
     pad(check, 16, 16);
@@ -164,7 +168,7 @@ public final class SetupActivity extends Activity {
     root.addView(
         label(
             this,
-            "Essai personnel non commercial. Tout reste sur le téléphone. Le contexte est oublié à la fermeture du clavier."
+            "La reconnaissance fonctionne hors ligne. Le journal est facultatif. Seul un export choisi dans les réglages peut quitter l’application."
                 + " « Terminer » écrit dans le champ actif. Relis les termes, les"
                 + " doses, les unités et les négations. Utilise uniquement les outils autorisés par"
                 + " ton établissement.",

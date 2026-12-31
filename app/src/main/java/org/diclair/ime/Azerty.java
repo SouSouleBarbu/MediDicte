@@ -26,7 +26,7 @@ final class Azerty extends View {
   final float[] points=new float[12000];
   String[] suggestions={};
   String note="";
-  boolean warn,dragging,held,repeat,sliding,privateMode;
+  boolean learning,warn,dragging,held,repeat,sliding,privateMode;
   int mode,shift,count,action,popupIndex;
   long downAt,lastShift;
   float sx,sy,downX,downY,slideX,edge,pitch,nav;
@@ -56,6 +56,7 @@ final class Azerty extends View {
     Glide.prepare(c,()->{if(isAttachedToWindow())invalidate();});
   }
   void start(EditorInfo f,boolean restricted){
+    learning=f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&Journal.prefs(getContext()).getBoolean("on",false);
     cancelTouch();privateMode=restricted;mode=0;shift=0;
     action=f==null||(f.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0?EditorInfo.IME_ACTION_NONE:f.imeOptions&EditorInfo.IME_MASK_ACTION;
     setChoices(new String[0],false);build();
@@ -77,7 +78,9 @@ final class Azerty extends View {
     sx=w/1080f;
     float scale=Math.min(sx,getResources().getDisplayMetrics().density/2.625f);
     sy=Math.min(scale,h/914f);
-    setSystemGestureExclusionRects(Collections.singletonList(new Rect(0,0,w,h)));
+    int y0=Math.max(0,(int)(268*sy)),y1=Math.min(h,(int)Math.ceil(746*sy));
+    int strip=Math.min(w/2,Math.round(52*getResources().getDisplayMetrics().density));
+    setSystemGestureExclusionRects(Arrays.asList(new Rect(0,y0,strip,y1),new Rect(w-strip,y0,w,y1)));
     build();
   }
   float pos(float col){return edge+col*pitch+7;}
@@ -94,7 +97,9 @@ final class Azerty extends View {
     }
   }
   void build(){
-    keys.clear();edge=prefs.getBoolean("wide",false)?77:5; pitch=(1080-2*edge)/10;
+    keys.clear();
+    float inset=sx>0?Math.min(24,Math.round(3*getResources().getDisplayMetrics().density)/sx):0;
+    edge=prefs.getBoolean("wide",false)?77:5+inset; pitch=(1080-2*edge)/10;
     if(mode==0){
       row("1234567890","",0,148,122);
       row(ABC[0],ALT[0],0,291,129);
@@ -177,7 +182,7 @@ final class Azerty extends View {
       int bg=k.kind==3?accent:k.kind!=0?extra:key, fg=k.kind==3?paper:k.kind!=0?accent:ink;
       c.save();c.translate(0,2);fill(c,r,radius,line);c.restore();
       fill(c,r,radius,highlighted?glow:bg);if(highlighted)fg=ink;
-      if(k.title.equals("space"))text(c,"Français",x,y+1,30,muted,r.width()-20,false);
+      if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
       else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
         text(c,k.title,x,y-1,k.title.length()>2?45:70,fg,r.width()-13,false);
       }else icon(c,k.title,x,y,fg);

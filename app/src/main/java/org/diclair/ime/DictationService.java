@@ -290,7 +290,8 @@ public class DictationService extends InputMethodService {
     boolean rec = next == Phase.RECORD;
     boolean busy = next == Phase.WAIT;
     panel.setKeepScreenOn(rec || busy);
-    badge.setText(rec ? "●  00:00" : busy ? "Transcription" : "Hors ligne");
+    boolean learn=typing!=null&&typing.tracking()&&Journal.prefs(this).getBoolean("voice",false);
+    badge.setText(rec ? "●  00:00" : busy ? "Transcription" : learn ? "Journal actif" : "Hors ligne");
     badge.setTextColor(rec ? RED : JADE);
     int height = getResources().getConfiguration().screenHeightDp;
     int box = Math.min(rec ? 94 : 80, Math.round(height * .19f));
@@ -312,6 +313,8 @@ public class DictationService extends InputMethodService {
 
   boolean autoVoice(){return getSharedPreferences("azerty",0).getBoolean("auto",false);}
   int cursor(){return start==end?start:-1;}
+  int rangeFrom(){return Math.min(start,end);}
+  int rangeTo(){return Math.max(start,end);}
   void showPicker(){picker();}
   void openOptions(){startActivity(new Intent(this,SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
   InputConnection typingConnection(){
@@ -338,7 +341,7 @@ public class DictationService extends InputMethodService {
   }
   void toVoice(){
     if(typingConnection()==null)return;
-    typing.forget();discard();reset();opened=true;displayBoard(false);
+    typing.releaseSuggestions();discard();reset();opened=true;displayBoard(false);
     if(phase==Phase.IDLE)record();
   }
   private void picker() {
@@ -634,9 +637,11 @@ public class DictationService extends InputMethodService {
     // Consume this session before the editor can synchronously signal a selection change.
     discard();
     reset();
-    if (connection.commitText(EditorRules.insertion(before, text), 1)) {
+    int insertAt=start;
+    String inserted=DictationHelpActivity.insertion(this, before, text);
+    if(!inserted.isEmpty()&&connection.commitText(inserted, 1)) {
       toBoard();
-      typing.remember(text);
+      if(getCurrentInputConnection()==connection)typing.rememberDictation(insertAt,inserted);
       message.setText("Texte inséré");
       detail.setText("Relis le texte dans ton application.");
     } else fail("Insertion refusée par l’application.");

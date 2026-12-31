@@ -64,6 +64,8 @@ public final class LocalCheck extends Instrumentation {
         if(!Models.ready(c))throw new IOException("Incomplete import");
       }
       KeyboardCheck.checkBoard(this,out);
+      ReplayCheck.run(this,out);
+      JournalCheck.run(this,out);
       boolean enabled = false;
       for (InputMethodInfo i :
           c.getSystemService(InputMethodManager.class).getEnabledInputMethodList())
@@ -118,4 +120,3 @@ public final class LocalCheck extends Instrumentation {
     }
   }
 }
-

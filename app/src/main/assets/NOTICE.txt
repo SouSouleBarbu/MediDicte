@@ -1,15 +1,19 @@
-MédiDicte 0.4.0 • Clavier AZERTY et dictée • Essai personnel hors ligne
-Usage de recherche non commercial. Ne pas redistribuer tel quel. Les suggestions peuvent contenir des erreurs. Vérifie le texte avant de le valider.
+MédiDicte • Clavier AZERTY et dictée • Édition générique hors ligne
+Les suggestions peuvent contenir des erreurs. Vérifie le texte avant de le valider.
 
 Moteur LeanType Swipe Plugin, LeanBitLab et Destin Moss, révision 8e6a8fc, MIT.
 https://github.com/LeanBitLab/LeanType-Swipe-Plugin
-Modèle ajusté localement sur des gestes synthétiques pour le français médical.
+Réseau de référence ajusté sur des gestes synthétiques en français. Aucune calibration individuelle fournie.
 Models trained and released by Destin Moss via youcoded.ai, 2026.
 https://huggingface.co/youcoded/swipe-typing
 Données linguistiques pour le lexique et le reclassement
-• E3C, European Clinical Case Corpus, HLT-FBK et collaborateurs, version 8196181, CC BY-NC. Couches françaises 2 et 3 traitées pour les formes lexicales et fréquences de groupes de mots. Les valeurs sont dérivées et non validées par les auteurs.
-https://github.com/hltfbk/E3C-Corpus#data-licence
-https://creativecommons.org/licenses/by-nc/4.0/
+• MediQAl de l’ANR MALADES via la sélection PARCOMED de Health Data Hub, CC BY 4.0 selon le distributeur. Adaptation en fréquences lexicales, sans conservation de phrases dans le clavier.
+https://huggingface.co/datasets/ANR-MALADES/MediQAl
+https://huggingface.co/datasets/HealthDataHub/PARCOMED
+https://creativecommons.org/licenses/by/4.0/
+• Contributions HeliBoard Gesture Data sous CC BY-SA 4.0. Classement des candidats ajusté sur des caractéristiques de mouvement des gestes AZERTY. Les coefficients du classement dans SwipeMotion.java sont fournis selon ces mêmes conditions.
+https://codeberg.org/eclexic/heliboard-gesture-data
+https://creativecommons.org/licenses/by-sa/4.0/
 • OpenSwipe, liste française de mots et fréquences adaptée, publiée le 3 décembre 2026. FineWeb et FineWeb-2 de Hugging Face, ODC-By 1.0, et contributeurs de Tatoeba, CC BY 2.0 FR.
 https://github.com/itsdestin/openswipe/releases/tag/language-files-2026-12-03-pl
 https://opendatacommons.org/licenses/by/1-0/

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>MédiDicte · Journal personnel</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#153943;background:#f1f6f5;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1200px,95vw);margin:28px auto}header{background:#123d4c;color:white;border-radius:20px;padding:24px 30px}
+h1,h2,p{margin:0 0 8px}h1{font-size:clamp(23px,3vw,34px);line-height:1.28}h2{font-size:19px}header b{font-size:12px;letter-spacing:2px;color:#99ead9}
+header p{max-width:780px;color:#d4ede9;margin-bottom:16px}
+button,input,select{font:inherit;border:1px solid #aac2c4;background:white;border-radius:10px;padding:9px 13px;color:inherit;max-width:100%}button,.pick{cursor:pointer}
+.pick{display:inline-block;background:#a5ecda;color:#083b3d;padding:11px 16px;font-weight:650;border-radius:10px}
+.pick:focus-within{outline:2px solid white}.pick input{position:absolute;width:1px;height:1px;opacity:0}
+header button{background:transparent;color:#d4ede9;margin-left:10px}
+.cards,.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:17px 0}
+.card,section{padding:14px 18px;background:white;border:1px solid #dae7e8;border-radius:15px}.card b{display:block;color:#126856;line-height:1.5;font-size:26px}
+.filters label{font-weight:550;font-size:14px}.filters input,.filters select{margin-top:5px;width:100%;display:block;font-weight:400}
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+.box{max-height:62vh;overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}th,td{padding:10px;border-bottom:1px solid #dfe9ea;overflow-wrap:anywhere;min-width:80px}th{position:sticky;top:0;background:#e6eff0}tbody tr{cursor:pointer}tbody tr:hover,tbody tr[aria-selected=true]{background:#dcf4ea}
+small,#info{color:#48656c}#info{margin:14px 0}#detail{overflow-wrap:anywhere}canvas{width:100%;border-radius:10px;margin:10px 0}
+[data-on=true]{color:#056052}.warn{color:#96552e}#how{margin-top:12px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}section{padding:12px}.cards,.filters{grid-template-columns:1fr 1fr}.box{max-height:40vh}header{padding:18px}}
+</style></head>
+<body><main><header><b>MÉDIDICTE &nbsp; / &nbsp; LECTURE LOCALE</b><h1>Tracés et corrections</h1>
+<p>Ouvre un ou plusieurs journaux JSONL déchiffrés sur ce PC. Les données restent en mémoire dans cet onglet. Ferme-le après consultation.</p>
+<label class="pick">Ouvrir des journaux<input id="files" type="file" accept=".jsonl" multiple></label><button id="empty">Fermer les données</button></header>
+<p id="info" role="status">Pour commencer, utilise Lire-MediDicte.ps1 sur les fichiers .mdlog du téléphone.</p>
+<div class="cards" id="stats"></div>
+<div class="filters">
+<label>Type<select id="type"><option value="">Tous</option><option value="swipe">Glissement</option><option value="voice">Correction de dictée</option></select></label>
+<label>Source<select id="source"><option value="">Tous les appareils</option></select></label>
+<label>Observation<select id="status"><option value="">Tous les états</option></select></label>
+<label>Mot ou proposition<input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Rechercher…"></label>
+</div>
+<div class="grid"><section><h2 id="title">Journal</h2><div class="box"><table><thead><tr><th>Type</th><th>Initial</th><th>Dernier mot</th><th>Observation</th></tr></thead><tbody id="list"></tbody></table></div><button hidden id="more">Afficher 200 autres lignes</button></section>
+<section id="detail"><h2>Détail</h2><p>Sélectionne une ligne pour voir le tracé et les corrections observées.</p></section></div>
+<p id="how"><small>Sans correction observée ne signifie pas que le clavier a reconnu le bon mot. Les corrections vocales apparaissent uniquement quand un mot a changé. Un lot récent peut mettre à jour un geste enregistré dans un lot antérieur. Charge les deux fichiers pour les réunir.</small></p></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const make=(tag,label)=>{const a=document.createElement(tag);a.textContent=label;return a};
+const names={no_correction_observed:"Sans correction observée",suggestion:"Suggestion choisie",manual:"Réécrit",glide:"Nouveau tracé",deleted:"Supprimé",confirmed:"Confirmé",restored:"Rétabli",unknown:"Indéterminé",ambiguous:"Modification ambiguë",pending:"En attente",inserted:"Inséré, suite inconnue",cancelled:"Interrompu",not_ready:"Moteur indisponible",selection:"Sélection active",rejected:"Refusé",no_match:"Non reconnu"};
+const display=s=>Object.hasOwn(names,s)?names[s]:"Indéterminé";
+const fmt=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,"").toLowerCase();
+let rows=[],page=200,epoch=0;
+function reset(){
+ ++epoch;rows=[];page=200;el('files').value='';el('search').value='';el('type').value='';
+ for(let id of ['source','status'])el(id).options.length=1;
+ el('info').textContent="Pour commencer, utilise Lire-MediDicte.ps1 sur les fichiers .mdlog du téléphone.";
+ render()
+}
+function draw(points){
+ const c=make("canvas","Tracé AZERTY");c.width=1068;c.height=460;const g=c.getContext('2d');
+ g.fillStyle="#e1edf4";g.fillRect(0,0,1068,460);g.font="bold 44px system-ui";g.textAlign="center";g.textBaseline="middle";
+ ["azertyuiop","qsdfghjklm","wxcvbn'"].forEach((word,y)=>Array.from(word).forEach((letter,x)=>{
+ let a=x*108+(y==2?162:0),b=y*161;g.fillStyle="white";g.beginPath();g.roundRect(a,b,96,138,20);g.fill();g.fillStyle="#1d4058";g.fillText(letter,a+48,b+69)
+ }));
+ const good=points.filter(p=>Array.isArray(p)&&p.length>=3&&p.every(Number.isFinite));
+ if(good.length){g.strokeStyle="#087e79ad";g.lineWidth=15;g.lineCap="round";g.lineJoin="round";g.beginPath();for(const p of good)g.lineTo(p[0],p[1]);g.stroke();
+ for(const [p,color]of [[good[0],"#075e49"],[good.at(-1),"#c64c22"]]){g.fillStyle=color;g.beginPath();g.arc(p[0],p[1],16,0,Math.PI*2);g.fill()}}
+ return c
+}
+function show(r){
+ const a=el("detail");a.replaceChildren(make('h2',r?(r.voice?'Correction de dictée':'Glissement'):'Détail'));
+ if(!r){a.append(make('p','Sélectionne une ligne pour voir le tracé et les corrections observées.'));return}
+ a.append(make("p",new Date(r.time).toLocaleString('fr-FR')+" · "+r.source));
+ if(Array.isArray(r.points)){
+  a.append(draw(r.points),make('small',r.points.length+' points · Départ vert, arrivée orange · Coordonnées normalisées'));
+ }
+ if(r.choices?.length)a.append(make('p','Suggestions · '+r.choices.join(' / ')));
+ a.append(make("p",(r.before||"—")+" → "+(r.after||"—")),make('strong',display(r.status)));
+ if(r.h.length>1){a.append(make("h3","Observations successives"));for(const h of r.h)a.append(make("p",display(h.status)+' · '+(h.after||"—")))}
+}
+function render(){
+ const q=fmt(el("search").value);
+ const visible=rows.filter(r=>(!el("source").value||r.source===el('source').value)&&(!el("status").value||r.status===el("status").value)&&(!el("type").value||el("type").value===(r.voice?"voice":"swipe"))&&(!q||fmt([r.before,r.after,...(r.choices||[])].join(" ")).includes(q)));
+ const stats=el("stats");stats.replaceChildren();
+ for(const [label,n] of [["Tracés",rows.filter(r=>r.points).length],["Mots dictés modifiés",rows.filter(r=>r.voice).length],["Gestes modifiés",rows.filter(r=>!r.voice&&['manual','glide','suggestion'].includes(r.status)).length],["Gestes sans correction observée",rows.filter(r=>!r.voice&&r.status==='no_correction_observed').length]]){
+  const c=make('div',label);c.className='card';c.append(make("b",n.toLocaleString("fr-FR")));stats.append(c)
+ }
+ el('title').textContent=visible.length+' lignes sur '+rows.length;el("more").hidden=visible.length<=page;
+ const list=el("list");list.replaceChildren();let selected;
+ for(const r of visible.slice(0,page)){
+  const tr=make("tr","");tr.tabIndex=0;
+  for(const s of [r.voice?"Voix":"Geste",r.before||"—",r.after||"—",display(r.status)])tr.append(make("td",s));
+  tr.onclick=()=>{if(selected)selected.removeAttribute('aria-selected');selected=tr;tr.setAttribute('aria-selected','true');show(r)};
+  tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){tr.click();e.preventDefault()}};
+  list.append(tr);if(!selected)tr.click();
+ }
+ if(!selected)show(null);
+}
+el("files").onchange=async()=>{
+ const files=[...el('files').files];if(!files.length)return;
+ reset();let id=epoch;
+ try{
+  el('info').textContent='Ouverture locale…';
+  let input=new Map();
+  for(const f of files){
+   if(!/\.jsonl$/i.test(f.name))throw Error();
+   let data=await f.text();if(id!==epoch)return;
+   for(const s of data.split('\n'))if(s.trim()){
+    const x=JSON.parse(s);if(typeof x.id!=="string"||!Number.isSafeInteger(x.seq)||!/^[a-f0-9]{12}$/.test(x.source))throw Error();
+    input.set(x.source+':'+x.seq,x);
+   }
+  }
+  const groups=new Map();
+  for(const e of [...input.values()].sort((a,b)=>a.seq-b.seq)){
+   if(!['gesture','gesture_result','gesture_outcome','voice_edit'].includes(e.type))continue;
+   const k=e.source+":"+e.id,r=groups.get(k)||{source:e.source,time:e.time,h:[]};
+   if(e.type==="voice_edit"){r.voice=true;r.before=e.before}
+   if(e.type==="gesture")r.points=e.points;
+   if(e.type==="gesture_result"){r.choices=e.choices;r.before=e.choices?.[0]}
+   if(e.type==='gesture_outcome'||e.type==='voice_edit'){r.after=e.after;r.h.push(e)}
+   r.status=e.status;groups.set(k,r);
+  }
+  rows=[...groups.values()].sort((a,b)=>b.time-a.time);
+  for(const tag of ['source','status'])for(const val of new Set(rows.map(r=>r[tag])))el(tag).add(new Option(tag==='status'?display(val):val,val));
+  el('info').textContent=files.length+" fichier(s) · "+input.size+" événements après dédoublonnage. Les compteurs portent sur l’ensemble ouvert.";render()
+ }catch{reset();el('info').textContent="Lecture impossible. Choisis les fichiers JSONL déchiffrés par l’outil MédiDicte."}
+};
+for(let id of ['type','source','status','search'])el(id).oninput=()=>{page=200;render()};
+el('more').onclick=()=>{page+=200;render()};el('empty').onclick=reset;reset();
+</script></body></html>
