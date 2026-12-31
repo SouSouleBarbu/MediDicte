@@ -28,6 +28,7 @@ public class DictationService extends InputMethodService {
   }
 
   private Typing typing;
+  private ImeLayout inputRoot;
   private boolean onBoard;
   private Phase phase = Phase.IDLE;
   private LinearLayout panel;
@@ -158,12 +159,10 @@ public class DictationService extends InputMethodService {
     flex(action, primary, 56, 1.55f);
     panel.addView(action);
     reset();
-    LinearLayout all=col(this);
-    all.addView(panel,MATCH_PARENT,WRAP_CONTENT);
     typing=new Typing(this);
-    all.addView(typing.board,MATCH_PARENT,WRAP_CONTENT);
+    inputRoot=new ImeLayout(this,panel,typing.board);
     displayBoard(!autoVoice());
-    return all;
+    return inputRoot;
   }
 
   @Override
@@ -329,6 +328,7 @@ public class DictationService extends InputMethodService {
     if(onBoard)typing.board.start(field,false);
     typing.board.setVisibility(onBoard?View.VISIBLE:View.GONE);
     panel.setVisibility(onBoard?View.GONE:View.VISIBLE);
+    inputRoot.setBackgroundColor(onBoard?typing.board.paper:PAPER);
     Window w=getWindow().getWindow();
     w.setNavigationBarColor(onBoard?typing.board.paper:PAPER);
     View decor=w.getDecorView();

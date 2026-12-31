@@ -1,6 +1,6 @@
-# MédiDicte 0.5.2
+# MédiDicte 0.5.3
 
-Comparer les générateurs de candidats et enrichir les outils de lecture du journal.
+Réserver la zone de navigation Android sous les touches en portrait et en paysage.
 
 Cet instantané du code Android ARM64 prolonge le dépôt MédiDicte 0.3.1. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

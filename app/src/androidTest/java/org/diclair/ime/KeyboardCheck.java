@@ -84,6 +84,7 @@ final class KeyboardCheck extends DictationService {
           v.prefs.edit().remove("ctxPhrase").remove("ctxMedical").remove("ctxVoice").apply();
           typing.forget();
         }
+        k.checkInsets(v,out);
         k.capture(test,"keys");Glide.prepare(test.getTargetContext(),init::countDown);
       }catch(Throwable e){fail.set(e);init.countDown();}
     });
@@ -281,6 +282,26 @@ final class KeyboardCheck extends DictationService {
         });
     if (!inserted.await(35, TimeUnit.SECONDS)) throw new AssertionError("Insertion timeout");
     if (error.get() != null) throw new Exception(error.get());
+  }
+
+  private void checkInsets(Azerty board,Bundle result){
+    if(Build.VERSION.SDK_INT<30)return;
+    for(int[] sample:new int[][]{{63,126,126},{63,126,126},{126,63,126},{0,0,0},{63,126,126},{0,0,0}}){
+      WindowInsets wi=new WindowInsets.Builder()
+          .setInsets(WindowInsets.Type.navigationBars(),android.graphics.Insets.of(0,0,0,sample[0]))
+          .setInsets(WindowInsets.Type.mandatorySystemGestures(),android.graphics.Insets.of(0,0,0,sample[1]))
+          .build();
+      root.dispatchApplyWindowInsets(wi);
+      root.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+      root.layout(0,0,1080,root.getMeasuredHeight());
+      int navTop=root.getHeight()-sample[2];
+      if(root.getPaddingBottom()!=sample[2]||board.getBottom()!=navTop)
+        throw new AssertionError("Bande de navigation");
+      for(Azerty.Key key:board.keys)if(Math.ceil((key.rect.bottom+12)*board.sy)>navTop)
+        throw new AssertionError("Touche dans la navigation");
+    }
+    result.putString("navigation_insets","PASS");
   }
 
   private void capture(Instrumentation test, String name) throws Exception {

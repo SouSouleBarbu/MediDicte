@@ -29,7 +29,8 @@ final class Azerty extends View {
   boolean learning,warn,dragging,held,repeat,sliding,privateMode;
   int mode,shift,count,action,popupIndex;
   long downAt,lastShift;
-  float sx,sy,downX,downY,slideX,edge,pitch,nav;
+  float sx,sy,glyphRatio=1,downX,downY,slideX,edge,pitch;
+  int navigationHeight;
   Key pressed;
   String popup="";
   float popX,popY,popW;
@@ -52,7 +53,6 @@ final class Azerty extends View {
     letters.setTextAlign(Paint.Align.CENTER);setClickable(true);
     setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
     setContentDescription("Clavier français AZERTY, glissement et dictée");
-    setOnApplyWindowInsetsListener((v,i)->{int inset=i.getSystemWindowInsetBottom();if(inset!=nav){nav=inset;requestLayout();}return i;});
     Glide.prepare(c,()->{if(isAttachedToWindow())invalidate();});
   }
   void start(EditorInfo f,boolean restricted){
@@ -70,14 +70,15 @@ final class Azerty extends View {
   @Override protected void onMeasure(int ws,int hs){
     int w=MeasureSpec.getSize(ws);float density=getResources().getDisplayMetrics().density;
     float scale=Math.min(w/1080f,density/2.625f);
-    int h=Math.round(Math.max(914*scale,1065*scale-(nav>0?nav:24*density)));
-    int cap=Math.round(getResources().getDisplayMetrics().heightPixels*.49f);
-    setMeasuredDimension(w,resolveSize(Math.min(h,cap),hs));
+    int h=ImeEdges.boardHeight(scale,density,getResources().getDisplayMetrics().heightPixels,navigationHeight);
+    setMeasuredDimension(w,resolveSize(h,hs));
   }
   @Override protected void onSizeChanged(int w,int h,int ow,int oh){
     sx=w/1080f;
     float scale=Math.min(sx,getResources().getDisplayMetrics().density/2.625f);
     sy=Math.min(scale,h/914f);
+    // Let the hit grid span the screen, but keep glyphs and icons undistorted.
+    glyphRatio=sx>0?sy/sx:1;
     int y0=Math.max(0,(int)(268*sy)),y1=Math.min(h,(int)Math.ceil(746*sy));
     int strip=Math.min(w/2,Math.round(52*getResources().getDisplayMetrics().density));
     setSystemGestureExclusionRects(Arrays.asList(new Rect(0,y0,strip,y1),new Rect(w-strip,y0,w,y1)));
@@ -125,8 +126,10 @@ final class Azerty extends View {
   void text(Canvas c,String s,float x,float y,float size,int color,float width,boolean bold){
     letters.setColor(color);letters.setTypeface(bold?Typeface.create("sans-serif-medium",0):Typeface.DEFAULT);
     letters.setTextSize(size);float real=letters.measureText(s);
-    if(real>width)letters.setTextSize(size*width/real);
+    if(real*glyphRatio>width)letters.setTextSize(size*width/(real*glyphRatio));
+    if(glyphRatio!=1){c.save();c.scale(glyphRatio,1,x,y);}
     c.drawText(s,x,y-(letters.ascent()+letters.descent())*.5f,letters);
+    if(glyphRatio!=1)c.restore();
   }
   void fill(Canvas c,RectF rect,float radius,int color){
     p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(rect,radius,radius,p);
@@ -137,7 +140,10 @@ final class Azerty extends View {
   }
   void lines(Canvas c,float... xy){Path a=new Path();a.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)a.lineTo(xy[i],xy[i+1]);c.drawPath(a,p);}
   void icon(Canvas c,String k,float x,float y,int color){
-    c.save();c.translate(x,y);stroke(color,5.4f);
+    if(k.equals("pad")){
+      text(c,"1 2",x,y-14,31,color,64,true);text(c,"3 4",x,y+15,31,color,64,true);return;
+    }
+    c.save();c.translate(x,y);c.scale(glyphRatio,1);stroke(color,5.4f);
     switch(k){
       case "shift":lines(c,0,-26,27,3,13,3,13,23,-13,23,-13,3,-27,3,0,-26);if(shift>0){p.setStyle(Paint.Style.FILL);c.drawRect(-10,1,10,21,p);if(shift==2)c.drawRect(-15,30,15,35,p);}break;
       case "del":lines(c,-32,0,-15,-24,29,-24,29,24,-15,24,-32,0);lines(c,-4,-9,14,9);lines(c,-4,9,14,-9);break;
@@ -147,7 +153,6 @@ final class Azerty extends View {
         else if(action==EditorInfo.IME_ACTION_DONE)lines(c,-22,1,-7,16,24,-16);
         else if(action==EditorInfo.IME_ACTION_GO||action==EditorInfo.IME_ACTION_SEND||action==EditorInfo.IME_ACTION_NEXT){lines(c,-24,0,24,0);lines(c,5,-18,24,0,5,18);}
         else {lines(c,24,-16,24,8,-23,8);lines(c,-9,-6,-23,8,-9,22);}break;
-      case "pad":text(c,"1 2",0,-14,31,color,64,true);text(c,"3 4",0,15,31,color,64,true);break;
       case "mic":fill(c,new RectF(-8,-24,8,7),8,color);stroke(color,4.5f);c.drawArc(-17,-18,17,16,0,180,false,p);lines(c,0,16,0,24);break;
       case "grid":for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)fill(c,new RectF(i*13-10,j*13-10,i*13+10,j*13+10),5,color);break;
       case "left":lines(c,8,-17,-9,0,8,17);break;
@@ -172,7 +177,9 @@ final class Azerty extends View {
     }else{
       for(int i=0;i<7;i++){
         float x=59+i*160;
-        if(i==6)fill(c,new RectF(x-45,18,x+45,108),45,accent);
+        if(i==6){
+          c.save();c.scale(glyphRatio,1,x,63);fill(c,new RectF(x-45,18,x+45,108),45,accent);c.restore();
+        }
         icon(c,TOOLS[i],x,63,i==6?paper:i==1?muted:ink);
       }
     }
@@ -180,8 +187,9 @@ final class Azerty extends View {
       RectF r=k.rect;float x=r.centerX(),y=r.centerY(),radius=k.kind>1?72:18;
       boolean highlighted=pressed==k&&!dragging;
       int bg=k.kind==3?accent:k.kind!=0?extra:key, fg=k.kind==3?paper:k.kind!=0?accent:ink;
-      c.save();c.translate(0,2);fill(c,r,radius,line);c.restore();
-      fill(c,r,radius,highlighted?glow:bg);if(highlighted)fg=ink;
+      p.setStyle(Paint.Style.FILL);p.setColor(line);
+      c.save();c.translate(0,2);c.drawRoundRect(r,radius*glyphRatio,radius,p);c.restore();
+      p.setColor(highlighted?glow:bg);c.drawRoundRect(r,radius*glyphRatio,radius,p);if(highlighted)fg=ink;
       if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
       else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
         text(c,k.title,x,y-1,k.title.length()>2?45:70,fg,r.width()-13,false);
