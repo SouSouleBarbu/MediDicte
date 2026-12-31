@@ -3,7 +3,6 @@ package org.diclair.ime;
 import android.icu.text.BreakIterator;
 import android.os.Build;
 import android.text.Editable;
-import android.text.Selection;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
@@ -42,6 +41,56 @@ final class EditHistory {
     }
     boolean range(int a,int b){return lo==Math.min(a,b)&&hi==Math.max(a,b);}
   }
+  // Kept only for the lifetime of a drag or explicitly requested voice replacement.
+  static final class Selection {
+    private final InputConnection owner;
+    private final Frame original;
+    private Selection(InputConnection ic,Frame f){owner=ic;original=f;}
+    boolean range(int a,int b){return original.lo!=original.hi&&original.range(a,b);}
+    boolean matches(InputConnection ic){
+      Frame f=unchanged(ic);
+      return f!=null&&range(f.anchor,f.head);
+    }
+    private Frame unchanged(InputConnection ic){
+      Frame f=owner==ic?read(ic):null;
+      return f!=null&&original.text.equals(f.text)?f:null;
+    }
+    boolean finish(InputConnection ic,boolean cancel){
+      Frame f=unchanged(ic);
+      if(f==null)return false;
+      if(!cancel)return f.lo!=f.hi;
+      if(f.anchor!=original.anchor||f.head!=original.head){
+        try{ic.setSelection(original.anchor,original.head);}catch(RuntimeException ignored){}
+      }
+      return false;
+    }
+    void extend(InputConnection ic,int steps){
+      Frame f=unchanged(ic);
+      if(f==null||f.anchor!=original.anchor&&f.head!=original.anchor)return;
+      int at=f.anchor==original.anchor?f.head:f.anchor;
+      BreakIterator chars=characters(f.text);
+      for(int n=0;n<Math.abs(steps);n++){
+        int next=steps>0?chars.following(at):chars.preceding(at);
+        if(next==BreakIterator.DONE)break;
+        at=next;
+      }
+      try{ic.setSelection(original.anchor,at);}catch(RuntimeException ignored){}
+    }
+    String replacementText(String spoken){
+      String text=original.text;
+      int lo=original.lo,hi=original.hi;
+      while(lo<hi&&space(text.codePointAt(lo)))lo++;
+      while(hi>lo&&space(text.codePointBefore(hi)))hi--;
+      if(lo==hi)return spoken;
+      if(hi<text.length()&&".!?…".indexOf(text.charAt(hi))>=0&&spoken.endsWith("."))
+        spoken=spoken.substring(0,spoken.length()-1);
+      return spoken.trim().isEmpty()?"":text.substring(original.lo,lo)+spoken+text.substring(hi,original.hi);
+    }
+  }
+  static Selection selection(InputConnection ic){
+    Frame f=read(ic);
+    return f==null?null:new Selection(ic,f);
+  }
   private static final class Step {
     final Frame before,after;
     final int start,tail;
@@ -61,6 +110,7 @@ final class EditHistory {
   boolean selecting(){return extend;}
   boolean swiping(){return swipe!=null;}
   void stopSelecting(){extend=false;}
+  void startSelecting(InputConnection ic){bind(ic);extend=true;}
 
   private static boolean boundary(String s,int i){
     return i>=0&&i<=s.length()&&(i==0||i==s.length()
@@ -83,7 +133,7 @@ final class EditHistory {
         return frame(e.text,e.selectionStart,e.selectionEnd);
       if(ic instanceof BaseInputConnection){
         Editable ed=((BaseInputConnection)ic).getEditable();
-        if(ed!=null)return frame(ed,Selection.getSelectionStart(ed),Selection.getSelectionEnd(ed));
+        if(ed!=null)return frame(ed,android.text.Selection.getSelectionStart(ed),android.text.Selection.getSelectionEnd(ed));
       }
       if(Build.VERSION.SDK_INT>=31){
         SurroundingText s=ic.getSurroundingText(LIMIT+1,LIMIT+1,0);
@@ -218,6 +268,33 @@ final class EditHistory {
     }
     return dest;
   }
+  private static String initial(String value){
+    String s=value.toLowerCase(Locale.FRANCE);
+    for(int p=0;p<s.length();){
+      int cp=s.codePointAt(p),q=p+Character.charCount(cp);
+      if(Character.isLetter(cp))return s.substring(0,p)+s.substring(p,q).toUpperCase(Locale.FRANCE)+s.substring(q);
+      p=q;
+    }
+    return s;
+  }
+  private boolean transform(InputConnection ic,Frame f,String key){
+    if(f.lo==f.hi)return false;
+    String selected=f.text.substring(f.lo,f.hi);
+    String value=switch(key){
+      case "deleteSelection"->"";
+      case "lower"->selected.toLowerCase(Locale.FRANCE);
+      case "upper"->selected.toUpperCase(Locale.FRANCE);
+      case "initial"->initial(selected);
+      default->throw new IllegalArgumentException(key);
+    };
+    if(value.equals(selected))return true;
+    String expected=f.text.substring(0,f.lo)+value+f.text.substring(f.hi);
+    if(expected.length()>LIMIT)return false;
+    int right=f.lo+value.length();
+    Mark m=new Mark(f,generation);
+    if(!apply(ic,f,f.lo,f.hi,value,f.anchor==f.lo?f.lo:right,f.head==f.lo?f.lo:right,expected))return false;
+    record(ic,m);return true;
+  }
   boolean action(InputConnection ic,String key,int from,int to){
     if(ic==null)return false;
     bind(ic);
@@ -229,6 +306,8 @@ final class EditHistory {
       switch(key){
         case "select":extend=!extend;return true;
         case "all":extend=false;return ic.setSelection(0,f.text.length());
+        case "deleteSelection":case "lower":case "upper":case "initial":
+          return transform(ic,f,key);
         case "copy":
           return f.lo!=f.hi&&ic.performContextMenuAction(android.R.id.copy);
         case "cut":

@@ -48,6 +48,7 @@ public class DictationService extends InputMethodService {
   private boolean missing;
   private boolean active;
   private InputConnection target;
+  private EditHistory.Selection replacement;
   private int start, end, atStart, atEnd;
 
   private final class Meter extends View {
@@ -283,6 +284,7 @@ public class DictationService extends InputMethodService {
     generation++;
     stopping = true;
     target = null;
+    replacement = null;
     finishRequested = false;
     observation = new StringBuilder();
     missing = false;
@@ -368,10 +370,17 @@ public class DictationService extends InputMethodService {
     startActivity(new Intent(this,WordsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
   }
   void openTools(){
+    openTools(false);
+  }
+  void openSelection(){
+    openTools(true);
+  }
+  private void openTools(boolean selected){
     if(typingConnection()==null||typing.board.layout.literal()||tools==null)return;
+    if(selected)typing.edits.startSelecting(typingConnection());
+    tools.selection(selected);
     typing.board.setVisibility(View.GONE);
     tools.setVisibility(View.VISIBLE);
-    tools.feedback("Édition");
   }
   void editStatus(String status){
     if(tools!=null&&tools.getVisibility()==View.VISIBLE)tools.feedback(status);
@@ -422,8 +431,20 @@ public class DictationService extends InputMethodService {
   }
   void toVoice(){
     if(typingConnection()==null||!voiceField(getCurrentInputEditorInfo()))return;
+    startVoice(null);
+  }
+  void dictateSelection(){
+    InputConnection ic=typingConnection();
+    if(ic==null||typing.board.privateMode||!voiceField(getCurrentInputEditorInfo()))return;
+    EditHistory.Selection chosen=EditHistory.selection(ic);
+    if(chosen==null||!chosen.range(start,end)||ic!=typingConnection()){
+      editStatus("Vérifie la sélection");return;
+    }
+    startVoice(chosen);
+  }
+  private void startVoice(EditHistory.Selection chosen){
     typing.releaseSuggestions();discard();reset();opened=true;displayBoard(false);
-    if(phase==Phase.IDLE)record();
+    if(phase==Phase.IDLE)record(chosen);
   }
   private void picker() {
     getSystemService(InputMethodManager.class).showInputMethodPicker();
@@ -478,6 +499,9 @@ public class DictationService extends InputMethodService {
   }
 
   private void record() {
+    record(null);
+  }
+  private void record(EditHistory.Selection chosen) {
     EditorInfo field = getCurrentInputEditorInfo();
     if (!active
         || !windowVisible
@@ -491,7 +515,7 @@ public class DictationService extends InputMethodService {
       detail.setText("Déverrouille le téléphone pour dicter.");
       return;
     }
-    if (start != end) {
+    if (chosen==null && start != end) {
       detail.setText("Désélectionne le texte pour éviter de l’écraser.");
       return;
     }
@@ -500,17 +524,22 @@ public class DictationService extends InputMethodService {
       fail("Champ de texte indisponible.");
       return;
     }
-    if (!TextUtils.isEmpty(target.getSelectedText(0))) {
+    if (chosen!=null && (!chosen.range(start,end)||!chosen.matches(target))) {
+      fail("Sélection modifiée. Dictée annulée.");return;
+    }
+    if (chosen==null && !TextUtils.isEmpty(target.getSelectedText(0))) {
       fail("Désélectionne le texte pour éviter de l’écraser.");
       return;
     }
     if (target == null || !active) return;
     atStart = start;
     atEnd = end;
+    replacement=chosen;
     long id = ++generation;
     stopping = false;
     Arrays.fill(meter.points, 0);
-    show(Phase.RECORD, "Je t’écoute…", "« Terminer » écrit directement dans le champ.", "Terminer");
+    if(chosen==null)show(Phase.RECORD, "Je t’écoute…", "« Terminer » écrit directement dans le champ.", "Terminer");
+    else show(Phase.RECORD,"Dicte le remplacement","« Terminer » remplacera uniquement la sélection.","Terminer");
     Thread t = new Thread(() -> capture(id), "MediDicte-micro");
     t.start();
   }
@@ -695,7 +724,7 @@ public class DictationService extends InputMethodService {
         && voiceField(field)
         && start == atStart
         && end == atEnd
-        && start == end
+        && (replacement==null ? start==end : replacement.range(start,end))
         && deviceReady();
   }
 
@@ -706,23 +735,31 @@ public class DictationService extends InputMethodService {
       fail("Champ indisponible. Aucun texte inséré.");
       return;
     }
-    CharSequence before = connection.getTextBeforeCursor(1, 0);
-    CharSequence selected = connection.getSelectedText(0);
+    EditHistory.Selection chosen=replacement;
+    CharSequence before = chosen==null ? connection.getTextBeforeCursor(1, 0) : "";
+    String inserted=typing.rules().dictation(DictationHelpActivity.insertion(this, before, text));
+    if(chosen!=null){
+      inserted=chosen.replacementText(inserted.trim());
+      connection.finishComposingText();
+    }
+    boolean valid=chosen==null?TextUtils.isEmpty(connection.getSelectedText(0)):chosen.matches(connection);
     if (id != generation) return;
-    if (!sameEditor(connection, id) || !TextUtils.isEmpty(selected)) {
+    if (!sameEditor(connection, id) || !valid || inserted.isEmpty()) {
       fail("Champ modifié. Aucun texte inséré.");
       return;
+    }
+    int insertAt=rangeFrom(),oldEnd=rangeTo();
+    EditHistory.Mark mark=typing.edits.before(connection,start,end);
+    if(!sameEditor(connection,id)||chosen!=null&&(mark==null||!chosen.matches(connection))){
+      fail("Champ modifié. Aucun texte inséré.");return;
     }
     // Consume this session before the editor can synchronously signal a selection change.
     discard();
     reset();
-    int insertAt=start;
-    String inserted=typing.rules().dictation(DictationHelpActivity.insertion(this, before, text));
-    EditHistory.Mark mark=typing.edits.before(connection,start,end);
-    if(!inserted.isEmpty()&&connection.commitText(inserted, 1)) {
+    if(connection.commitText(inserted, 1)) {
       typing.edits.record(connection,mark);
       toBoard();
-      if(getCurrentInputConnection()==connection)typing.rememberDictation(insertAt,inserted);
+      if(getCurrentInputConnection()==connection)typing.rememberDictation(insertAt,oldEnd,inserted);
       message.setText("Texte inséré");
       detail.setText("Relis le texte dans ton application.");
     } else fail("Insertion refusée par l’application.");

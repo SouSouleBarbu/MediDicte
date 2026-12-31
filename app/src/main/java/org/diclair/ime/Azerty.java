@@ -14,6 +14,8 @@ final class Azerty extends View {
     void action(String value);
     void glide(float[] coords,int shift);
     default void manage(String word){}
+    default boolean beginSelection(){return false;}
+    default void endSelection(boolean cancel){}
     default void cursor(boolean vertical,int steps){
       String direction=vertical?(steps<0?"up":"down"):(steps<0?"left":"right");
       for(int i=0;i<Math.abs(steps);i++)action(direction);
@@ -47,6 +49,8 @@ final class Azerty extends View {
   long downAt;
   float sx,sy,glyphRatio=1,downX,downY,edge,pitch;
   private final SpaceCursor cursor=new SpaceCursor();
+  private int selectionPointer=-1;
+  private boolean releasing;
   private boolean multiline;
   int navigationHeight;
   Key pressed;
@@ -331,7 +335,8 @@ final class Azerty extends View {
     }
     for(Key k:keys){
       RectF r=k.rect;float x=r.centerX(),y=r.centerY(),radius=k.kind>1?72:18;
-      boolean highlighted=pressed==k&&!dragging||sliding&&k.title.equals("space");
+      boolean highlighted=pressed==k&&!dragging||sliding&&k.title.equals("space")
+          ||selectionPointer>=0&&k.title.equals("shift");
       if(k.kind==SHORTCUT||k.kind==TOOL){
         if(note.isEmpty())drawShortcut(c,k,highlighted);
         continue;
@@ -345,7 +350,8 @@ final class Azerty extends View {
       else if(showingPad()&&(k.title.length()==1||k.title.equals("00"))){
         text(c,k.title,x,y-2,82,fg,r.width()-18,false);
       }else if(k.title.equals("space")&&sliding){
-        String label=cursor.vertical()?(multiline?"↑   Ligne   ↓":"Une seule ligne"):"←   Curseur   →";
+        String label=cursor.vertical()?(multiline?(selectionPointer>=0?"↑   Sélection   ↓":"↑   Ligne   ↓"):"Une seule ligne")
+            :(selectionPointer>=0?"←   Sélection   →":"←   Curseur   →");
         text(c,label,x,y+1,32,accent,r.width()-20,true);
       }else if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
       else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
@@ -435,20 +441,23 @@ final class Azerty extends View {
     popY=pressed.rect.top-132;held=true;feedback();invalidate();
   }
   void cancelTouch(){
+    boolean selecting=selectionPointer>=0;
+    selectionPointer=-1;releasing=false;
     boolean preview=deleteWords>=0;
     deleteWords=-1;
     cursor.start(0,0);
     removeCallbacks(holding);pressed=null;repeat=false;sliding=false;held=false;dragging=false;path.reset();
     Arrays.fill(points,0,count,0);count=0;popup="";punctuation=false;invalidate();
     if(preview)host.action("deleteCancel");
+    if(selecting)host.endSelection(true);
   }
-  private void spaceTouch(MotionEvent event,float x,float y){
+  private void spaceTouch(MotionEvent event,int pointer,float x,float y){
     // Android may coalesce rapid direction changes into a single MOVE or UP.
     // Group consecutive steps to avoid fetching the editor for every sample.
     int pending=0,n=event.getHistorySize();
     boolean axis=false;
     for(int i=0;i<=n;i++){
-      float px=i==n?x:event.getHistoricalX(i)/sx,py=i==n?y:event.getHistoricalY(i)/sy;
+      float px=i==n?x:event.getHistoricalX(pointer,i)/sx,py=i==n?y:event.getHistoricalY(pointer,i)/sy;
       if(!sliding&&Math.hypot((px-downX)*sx,(py-downY)*sy)>pasteSlop){
         removeCallbacks(holding);sliding=true;
       }
@@ -538,9 +547,44 @@ final class Azerty extends View {
       default:host.action(k);
     }
   }
+  private void selectionTouch(MotionEvent event,int action){
+    if(selectionPointer<0){
+      if(action!=MotionEvent.ACTION_POINTER_DOWN||event.getPointerCount()!=2||privateMode||
+          mode!=0||layout!=EditorMode.TEXT||pressed==null||!pressed.title.equals("shift")){
+        cancelTouch();return;
+      }
+      int p=event.getActionIndex();
+      float x=event.getX(p)/sx,y=event.getY(p)/sy;
+      Key space=hit(x,y);
+      if(space==null||!space.title.equals("space")||!host.beginSelection()){cancelTouch();return;}
+      removeCallbacks(holding);
+      selectionPointer=event.getPointerId(p);
+      pressed=space;sliding=true;downX=x;downY=y;cursor.start(x,y);
+      feedback();invalidate();return;
+    }
+    // Freeze the range as soon as either finger lifts. Keep the board under the
+    // remaining finger until UP, so it cannot activate a newly displayed button.
+    if(releasing&&event.getPointerCount()==1){
+      if(action==MotionEvent.ACTION_UP){
+        boolean moved=cursor.started();
+        selectionPointer=-1;cancelTouch();host.endSelection(!moved);
+      }else if(action!=MotionEvent.ACTION_MOVE)cancelTouch();
+      return;
+    }
+    int p=event.findPointerIndex(selectionPointer);
+    if(p<0||releasing||event.getPointerCount()!=2||
+        (action!=MotionEvent.ACTION_MOVE&&action!=MotionEvent.ACTION_POINTER_UP)){
+      cancelTouch();return;
+    }
+    spaceTouch(event,p,event.getX(p)/sx,event.getY(p)/sy);
+    if(action==MotionEvent.ACTION_POINTER_UP&&selectionPointer>=0)releasing=true;
+  }
   @Override public boolean onTouchEvent(MotionEvent event){
     if(sx<=0||sy<=0)return false;float x=event.getX()/sx,y=event.getY()/sy;int a=event.getActionMasked();
-    if(a==MotionEvent.ACTION_CANCEL||event.getPointerCount()!=1){cancelTouch();return true;}
+    if(a==MotionEvent.ACTION_CANCEL){cancelTouch();return true;}
+    if(a!=MotionEvent.ACTION_DOWN&&(selectionPointer>=0||event.getPointerCount()!=1)){
+      selectionTouch(event,a);return true;
+    }
     if(a==MotionEvent.ACTION_DOWN){
       cancelTouch();downX=x;downY=y;downAt=event.getEventTime();
       if(y<135&&!note.isEmpty()){note="";invalidate();return true;}
@@ -584,7 +628,7 @@ final class Azerty extends View {
       deleteTouch(x,y,a==MotionEvent.ACTION_UP);return true;
     }
     if(!held&&pressed.title.equals("space")&&!showingPad()){
-      spaceTouch(event,x,y);return true;
+      spaceTouch(event,0,x,y);return true;
     }
     if(pressed.title.equals("paste")){
       if(x<619||x>=779||y<0||y>=135||Math.hypot((x-downX)*sx,(y-downY)*sy)>pasteSlop){

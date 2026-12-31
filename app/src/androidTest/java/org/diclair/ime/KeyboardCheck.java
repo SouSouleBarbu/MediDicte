@@ -284,6 +284,78 @@ final class KeyboardCheck extends DictationService {
     if (error.get() != null) throw new Exception(error.get());
   }
 
+  private static <T> T onUi(Instrumentation test,Callable<T> action)throws Exception{
+    FutureTask<T> task=new FutureTask<>(action);
+    test.runOnMainSync(task);
+    return task.get();
+  }
+
+  private void clickTool(String label){
+    java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
+    tools.findViewsWithText(buttons,label,View.FIND_VIEWS_WITH_TEXT);
+    for(View v:buttons){
+      if(v instanceof Button b&&label.contentEquals(b.getText())&&b.getVisibility()==View.VISIBLE
+          &&b.isEnabled()&&b.performClick())return;
+    }
+    throw new AssertionError("Action inaccessible : "+label);
+  }
+
+  // Use the packaged speech sample through the real recorder loop, recognizer, rule and editor.
+  static void verifySelectionSpeech(Instrumentation test,short[] pcm,Bundle out)throws Exception{
+    String left="Avant ",right=" Suite",original=left+"erreur."+right;
+    int from=left.length(),to=original.length()-right.length();
+    KeyboardCheck k=onUi(test,()->new KeyboardCheck(test.getTargetContext()));
+    try{
+      onUi(test,()->{
+        k.recording=pcm;
+        k.toBoard();k.onWindowShown();
+        k.editor.commitText(original,1);
+        k.editor.setSelection(from,to);
+        k.onUpdateSelection(0,0,from,to,-1,-1);
+        k.openSelection();
+        k.capture(test,"selection");
+        k.clickTool("Remplacer par dictée");
+        Button stop=(Button)k.field("primary").get(k);
+        if(!"Terminer".contentEquals(stop.getText()))throw new AssertionError("Dictée non démarrée");
+        return null;
+      });
+      if(!k.endOfSpeech.await(30,TimeUnit.SECONDS))throw new AssertionError("Capture PCM interrompue");
+      onUi(test,()->{
+        if(!original.contentEquals(k.editor.getEditable()))throw new AssertionError("Remplacement prématuré");
+        Button stop=(Button)k.field("primary").get(k);
+        if(!"Terminer".contentEquals(stop.getText())||!stop.performClick())
+          throw new AssertionError("Arrêt de la dictée indisponible");
+        return null;
+      });
+      k.stopPressed.countDown();
+      long timeout=SystemClock.elapsedRealtime()+30000;
+      while(onUi(test,()->k.field("phase").get(k)==Phase.WAIT)){
+        if(SystemClock.elapsedRealtime()>=timeout)throw new AssertionError("Transcription trop longue");
+        Thread.sleep(50);
+      }
+      onUi(test,()->{
+        String text=k.editor.getEditable().toString();
+        if(!text.equals(left+"ACFA."+right)&&!text.equals(left+"ACFA"+right))
+          throw new AssertionError("Remplacement dicté incorrect : "+text+" / "
+              +((TextView)k.field("detail").get(k)).getText());
+        k.onUpdateSelection(from,to,android.text.Selection.getSelectionStart(k.editor.getEditable()),
+            android.text.Selection.getSelectionEnd(k.editor.getEditable()),-1,-1);
+        k.openTools();
+        k.clickTool("Annuler");
+        if(!original.contentEquals(k.editor.getEditable())
+            ||android.text.Selection.getSelectionStart(k.editor.getEditable())!=from
+            ||android.text.Selection.getSelectionEnd(k.editor.getEditable())!=to)
+          throw new AssertionError("Annulation incomplète du remplacement dicté");
+        out.putString("selection_speech_text",text);
+        out.putString("selection_speech","PASS");
+        return null;
+      });
+    }finally{
+      k.stopPressed.countDown();
+      test.runOnMainSync(k::onWindowHidden);
+    }
+  }
+
   private void checkInsets(Azerty board,Bundle result){
     if(Build.VERSION.SDK_INT<30)return;
     for(int[] sample:new int[][]{{63,126,126},{63,126,126},{126,63,126},{0,0,0},{63,126,126},{0,0,0}}){

@@ -12,13 +12,14 @@ import java.util.*;
 
 /** Isolated test APK. Only uses packaged fixtures. */
 public final class LocalCheck extends Instrumentation {
-  private boolean contexts, speechOnly, ruleForm;
+  private boolean contexts, speechOnly, ruleForm, selectionOnly;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
     contexts=b!=null&&"1".equals(b.getString("contexte"));
     speechOnly=b!=null&&"1".equals(b.getString("rulesVoice"));
     ruleForm=b!=null&&"1".equals(b.getString("rulesForm"));
+    selectionOnly=b!=null&&"1".equals(b.getString("selectionOnly"));
     start();
   }
 
@@ -76,6 +77,13 @@ public final class LocalCheck extends Instrumentation {
         try(InputStream input=c.getAssets().open(Models.BUNDLE)) {Models.install(c,input);}
         if(!Models.ready(c))throw new IOException("Incomplete import");
       }
+      if(selectionOnly){
+        SelectionCheck.run(this,out);
+        SelectionActionsCheck.run(this,out);
+        selectionSpeech(out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(speechOnly){
         try(Engine engine=new Engine(Models.dir(c))){WordRulesCheck.speech(this,out,engine);}
         finish(Activity.RESULT_OK,out);return;
@@ -88,6 +96,8 @@ public final class LocalCheck extends Instrumentation {
       TypeSuggestionsCheck.run(this,out);
       EditHistoryCheck.run(this,out);
       CursorCheck.run(this,out);
+      SelectionCheck.run(this,out);
+      SelectionActionsCheck.run(this,out);
       WordRulesCheck.run(this,out);
       TypingExtrasCheck.run(this,out);
       FrenchSpacingCheck.run(this,out);
@@ -156,11 +166,22 @@ public final class LocalCheck extends Instrumentation {
           KeyboardCheck.verifyContinuous(this, pcm, out);
         }
       }
+      selectionSpeech(out);
       out.putString("result", "PASS");
       finish(Activity.RESULT_OK, out);
     } catch (Throwable e) {
       out.putString("error", android.util.Log.getStackTraceString(e));
       finish(Activity.RESULT_CANCELED, out);
+    }
+  }
+  private void selectionSpeech(Bundle out)throws Exception{
+    try(InputStream in=getContext().getAssets().open("ruleSpeech/phrase1.pcm");
+        ByteArrayOutputStream data=new ByteArrayOutputStream()){
+      byte[] b=new byte[16384];
+      for(int n;(n=in.read(b))!=-1;)data.write(b,0,n);
+      short[] pcm=new short[data.size()/2];
+      ByteBuffer.wrap(data.toByteArray()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+      KeyboardCheck.verifySelectionSpeech(this,pcm,out);
     }
   }
 }

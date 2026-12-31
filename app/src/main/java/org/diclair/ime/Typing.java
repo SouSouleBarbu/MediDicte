@@ -158,22 +158,28 @@ final class Typing implements Azerty.Host {
     return !board.layout.literal()&&field!=null&&!EditorMode.detect(field).literal()&&store.options.getBoolean("on",false)&&
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
+  private EditHistory.Selection drag;
+  private EditHistory.Selection pendingPanel;
   void forget(){
+    drag=null;pendingPanel=null;
     acceptChoice();session++;resetWord();
     clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
     // A restarted editor may reuse the connection. Invalidate the previous selection before cancelTouch().
     changes.finish();deleteArmed=false;edits.reset();clear();board.cancelTouch();
   }
-  void releaseSuggestions(){resetWord();clear();board.cancelTouch();}
+  void releaseSuggestions(){pendingPanel=null;resetWord();clear();board.cancelTouch();}
   void rememberDictation(int at,String inserted){
+    rememberDictation(at,at,inserted);
+  }
+  void rememberDictation(int at,int oldEnd,String inserted){
     clearVoice();
     if((contextMask()&SwipeContext.VOICE)!=0){
       spoken=SwipeContext.spoken(inserted);
       Models.MAIN.postDelayed(forgetVoice,300000);
     }
     if(!tracking()||at<0)return;
-    changes.edit(at,at,inserted,"dictation");
+    changes.edit(at,oldEnd,inserted,"dictation");
     if(store.options.getBoolean("voice",false)){
       String id=Journal.uid();
       store.record(id,"voice_insert",o->o.put("status","inserted"));
@@ -195,6 +201,7 @@ final class Typing implements Azerty.Host {
   }
   void moved(int start,int end){
     if(writing||board.layout.literal())return;
+    if(pendingPanel!=null&&start!=end)showSelection(pendingPanel);
     if(start!=end||(expected!=-1&&start!=expected)){resetWord();clear();}
     else if((predicting||!typed.isEmpty())&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
     else if(accent!=null&&!accent.left.equals(beforeOrEmpty()))accent=null;
@@ -812,13 +819,21 @@ final class Typing implements Azerty.Host {
     if(board.layout.literal())return;
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
+    if(key.equals("dictateSelection")){service.dictateSelection();return;}
+    boolean panel=service.tools!=null&&service.tools.selectingRange();
+    if(panel)edits.startSelecting(ic);
+    if(panel&&(key.equals("up")||key.equals("down"))){
+      moveCursor(ic,true,key.equals("up")?-1:1,true);return;
+    }
     boolean undo=key.equals("undo"),redo=key.equals("redo");
-    if(undo||redo||key.equals("cut"))discardChoice();
+    boolean modifies=undo||redo||key.equals("cut")||key.equals("deleteSelection")
+        ||key.equals("lower")||key.equals("initial")||key.equals("upper");
+    if(modifies)discardChoice();
     String prior=applied;
     int pos=service.cursor();
     resetWord();clear();
     boolean ok=undo?edits.undo(ic):redo?edits.redo(ic):edits.action(ic,key,service.rangeFrom(),service.rangeTo());
-    if(ok&&(undo||redo||key.equals("cut"))){
+    if(ok&&modifies){
       if(undo&&!prior.isEmpty()&&pos>=prior.length()&&tracking())
         changes.edit(pos-prior.length(),pos,"","suggestion");
       clearVoice();changes.invalidate();refreshCase();
@@ -827,6 +842,8 @@ final class Typing implements Azerty.Host {
     if(service.tools!=null&&service.tools.getVisibility()==View.VISIBLE)
       service.editStatus(switch(key){
         case "copy"->"Texte copié";case "cut"->"Texte coupé";case "undo"->"Annulé";
+        case "deleteSelection"->"Texte supprimé";
+        case "lower","initial","upper"->"Casse modifiée";
         case "redo"->"Rétabli";default->edits.selecting()?"Sélection active":"Édition";
       });
   }
@@ -860,13 +877,42 @@ final class Typing implements Azerty.Host {
     if(value.isEmpty())return;
     if(ic.commitText(value,1)&&ic==service.typingConnection()&&board.layout==mode)board.consumeCase();
   }
-  @Override public void cursor(boolean vertical,int steps){
+  @Override public boolean beginSelection(){
+    pendingPanel=null;
     InputConnection ic=service.typingConnection();
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    if(ic==null||field==null||board.privateMode||literal(field))return false;
+    EditHistory.Selection initial=EditHistory.selection(ic);
+    if(initial==null||ic!=service.typingConnection())return false;
+    resetWord();discardChoice();clear();edits.stopSelecting();
+    drag=initial;return true;
+  }
+  private boolean showSelection(EditHistory.Selection original){
+    InputConnection ic=service.typingConnection();
+    if(ic==null||!original.finish(ic,false)||ic!=service.typingConnection())return false;
+    pendingPanel=null;
+    service.openSelection();return true;
+  }
+  @Override public void endSelection(boolean cancel){
+    EditHistory.Selection original=drag;drag=null;
+    if(original==null)return;
+    if(cancel){original.finish(service.typingConnection(),true);return;}
+    if(showSelection(original))return;
+    // Key events for a visual line may be delivered after the last pointer goes up.
+    pendingPanel=original;
+    Models.MAIN.postDelayed(()->{if(pendingPanel==original)pendingPanel=null;},180);
+  }
+  @Override public void cursor(boolean vertical,int steps){
+    moveCursor(service.typingConnection(),vertical,steps,drag!=null);
+  }
+  private void moveCursor(InputConnection ic,boolean vertical,int steps,boolean selecting){
     EditorInfo field=service.getCurrentInputEditorInfo();
     if(ic==null||steps==0||field==null)return;
     boolean special=board.layout.literal()||literal(field);
     if(vertical&&(special||(field.inputType&android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE)==0))return;
-    resetWord();clear();edits.stopSelecting();
+    if(selecting&&special)return;
+    if(selecting&&!vertical){if(drag!=null)drag.extend(ic,steps);return;}
+    if(!selecting){pendingPanel=null;resetWord();clear();edits.stopSelecting();}
     if(!vertical&&!special&&EditHistory.moveCharacters(ic,steps))return;
 
     // Let the editor use its own visual layout, including soft wraps, fonts and
@@ -874,22 +920,41 @@ final class Typing implements Azerty.Host {
     int key=vertical?(steps<0?KeyEvent.KEYCODE_DPAD_UP:KeyEvent.KEYCODE_DPAD_DOWN)
                     :(steps<0?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);
     long current=session;
+    // TextView's movement method also checks the span set by a real Shift
+    // key press. The arrow's meta state alone does not extend its selection.
+    KeyEvent shift=selecting?cursorKey(KeyEvent.KEYCODE_SHIFT_LEFT,0):null;
+    if(shift!=null)ic.sendKeyEvent(shift);
+    try{
+      sendArrows(ic,key,steps,vertical,selecting,current);
+    }finally{
+      if(shift!=null){
+        ic.sendKeyEvent(KeyEvent.changeAction(shift,KeyEvent.ACTION_UP));
+        ic.clearMetaKeyStates(KeyEvent.META_SHIFT_ON|KeyEvent.META_SHIFT_LEFT_ON);
+      }
+    }
+  }
+  private static KeyEvent cursorKey(int key,int meta){
+    long time=android.os.SystemClock.uptimeMillis();
+    return new KeyEvent(time,time,KeyEvent.ACTION_DOWN,key,0,meta,
+        KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_SOFT_KEYBOARD|KeyEvent.FLAG_KEEP_TOUCH_MODE,
+        InputDevice.SOURCE_KEYBOARD);
+  }
+  private void sendArrows(InputConnection ic,int key,int steps,boolean vertical,boolean selecting,long current){
     for(int i=0;i<Math.abs(steps);i++){
       if(current!=session||ic!=service.typingConnection())break;
-      if(vertical&&service.rangeFrom()==service.rangeTo()){
+      if(vertical&&!selecting&&service.rangeFrom()==service.rangeTo()){
         CharSequence edge=steps<0?ic.getTextBeforeCursor(1,0):ic.getTextAfterCursor(1,0);
         if(edge!=null&&edge.length()==0)break;
         if(current!=session||ic!=service.typingConnection())break;
       }
-      long time=android.os.SystemClock.uptimeMillis();
-      KeyEvent down=new KeyEvent(time,time,KeyEvent.ACTION_DOWN,key,0,0,
-          KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_SOFT_KEYBOARD|KeyEvent.FLAG_KEEP_TOUCH_MODE,
-          InputDevice.SOURCE_KEYBOARD);
+      int meta=selecting?KeyEvent.META_SHIFT_ON|KeyEvent.META_SHIFT_LEFT_ON:0;
+      KeyEvent down=cursorKey(key,meta);
       ic.sendKeyEvent(down);
       ic.sendKeyEvent(KeyEvent.changeAction(down,KeyEvent.ACTION_UP));
     }
   }
   @Override public void action(String value){
+    pendingPanel=null;
     InputConnection ic=service.typingConnection();if(ic==null)return;
     if(board.layout.literal()){literalAction(ic,value);return;}
     if(value.equals("del")||value.startsWith("deleteWords:"))discardChoice();
