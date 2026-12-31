@@ -1,6 +1,6 @@
-# MédiDicte 0.5.0
+# MédiDicte 0.5.1
 
-Intégrer le moteur de glissement français, les commandes vocales et le journal facultatif.
+Tenir compte des mots précédents, du contexte médical et de la dernière dictée.
 
 Cet instantané du code Android ARM64 prolonge le dépôt MédiDicte 0.3.1. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

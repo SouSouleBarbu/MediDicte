@@ -2,7 +2,7 @@
 param([string]$Apk)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
-if(!$Apk){$Apk=Join-Path $root '../MediDicte-0.4.0.apk'}
+if(!$Apk){$Apk=Join-Path $root '../MediDicte-0.5.1.apk'}
 $dest=Join-Path $root 'app/src/main/assets/MediDicte-UltiMed-v2.1.zip'
 $hash='eb67f6f5b132cb10ed9c351a272cacf5d44040fab233f53070b2db3e05ebc0ad'
 if(Test-Path -LiteralPath $dest){

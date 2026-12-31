@@ -227,3 +227,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+MédiDicte 0.5.1 — Données de contexte du clavier
+
+MediQAl, ANR MALADES, via la sélection PARCOMED de Health Data Hub,
+révision 7821fed564e62b8a1ae3b9b17a258a344e7dd790.
+La fiche du distributeur indique CC BY 4.0 pour ce sous-ensemble.
+https://huggingface.co/datasets/ANR-MALADES/MediQAl
+https://huggingface.co/datasets/HealthDataHub/PARCOMED
+https://creativecommons.org/licenses/by/4.0/
+
+MédiDicte exploite des statistiques provenant de 19 907 documents.
+Les textes ont été normalisés en minuscules et découpés en mots.
+Le marqueur « output » a été exclu des deux tables de contexte.
+Les fichiers comprennent 13 412 indices lexicaux du domaine médical
+(clinical.txt) et des poids de cooccurrence quantifiés pour 64 809
+bigrammes et 57 770 trigrammes (grams.bin). Les indices lexicaux
+comprennent aussi des mots non spécialisés. Ces transformations
+relèvent de MédiDicte. Les organismes cités ne valident pas les
+suggestions du clavier.
+

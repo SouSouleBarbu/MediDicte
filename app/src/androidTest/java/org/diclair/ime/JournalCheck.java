@@ -47,7 +47,7 @@ final class JournalCheck {
         dc.init(Cipher.DECRYPT_MODE,new SecretKeySpec(secret,"AES"),new GCMParameterSpec(128,a.file,6,12));
         dc.updateAAD(Journal.HEADER);
         String raw=new String(dc.doFinal(a.file,18,a.file.length-18),StandardCharsets.UTF_8);
-        if(!raw.contains("metformine")||!raw.contains("points")||!raw.contains("deleted")||raw.contains("traitement")||raw.contains("Exemple")||raw.contains("fictif")||!raw.contains("aqfa")||!raw.contains("acfa"))
+        if(!raw.contains("contextOptions")||!raw.contains("metformine")||!raw.contains("points")||!raw.contains("deleted")||raw.contains("traitement")||raw.contains("Exemple")||raw.contains("fictif")||!raw.contains("aqfa")||!raw.contains("acfa"))
           throw new AssertionError("Minimisation");
         int idx=0;for(String line:raw.split("\n")){
           JSONObject o=new JSONObject(line);if(o.getLong("seq")<=idx++)throw new AssertionError("séquence");

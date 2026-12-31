@@ -80,7 +80,7 @@ final class SwipeMotion {
       String accented = aliases.get(word);
       String key = accented != null && inputs.containsKey(accented) ? accented : word;
       ranked.putIfAbsent(key,scores.get(word));
-      if (ranked.size() == 3) break;
+      // Keep every distinct plausible word for optional contextual ranking.
     }
     return ranked;
   }

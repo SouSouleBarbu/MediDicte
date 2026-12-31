@@ -10,11 +10,13 @@ import java.io.*;
 import java.nio.*;
 import java.util.*;
 
-/** Separate instrumentation APK. Only accepts a packaged synthetic 16 kHz PCM test. */
+/** Isolated test APK. Only uses packaged fixtures. */
 public final class LocalCheck extends Instrumentation {
+  private boolean contexts;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    contexts=b!=null&&"1".equals(b.getString("contexte"));
     start();
   }
 
@@ -58,6 +60,11 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(contexts){
+        ContextCheck.run(this,out);
+        finish(Activity.RESULT_OK,out);
+        return;
+      }
       checkBrand(c, out);
       if (!Models.ready(c)) {
         try(InputStream input=c.getAssets().open(Models.BUNDLE)) {Models.install(c,input);}

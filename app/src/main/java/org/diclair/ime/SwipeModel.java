@@ -59,12 +59,24 @@ final class SwipeModel {
     }
   }
 
+  static final class Pool {
+    final String[] words;
+    final double[] scores;
+    final boolean warning;
+    Pool(String[] words,double[] scores,boolean warning){
+      this.words=words;this.scores=scores;this.warning=warning;
+    }
+    Result firstThree(){return new Result(Arrays.copyOf(words,Math.min(3,words.length)),warning);}
+  }
+  private static final Pool EMPTY=new Pool(new String[0],new double[0],false);
+  private final SwipeContext context;
   private final Map<String,String> aliases=new HashMap<>();
   private final SwipeRescue rescue;
   private final Decoder decoder;
 
   SwipeModel(File folder,Decoder decoder) throws IOException {
     this.decoder=decoder;
+    context=new SwipeContext(folder);
     Pattern combining = Pattern.compile("\\p{M}+");
     Pattern eligible = Pattern.compile("[a-z]{6,}");
     try (BufferedReader input = new BufferedReader(new InputStreamReader(new FileInputStream(new File(folder,"substances.txt")),"UTF-8"))) {
@@ -76,24 +88,28 @@ final class SwipeModel {
     rescue=new SwipeRescue(new File(folder,"lex.tsv"));
   }
 
-  Result decode(float[] points,Profile profile) {
-    if (points.length<6 || points.length>15000 || points.length%3!=0) return new Result(new String[0],false);
+  Result rank(Pool candidates,SwipeContext.Hint hint){return context.apply(candidates,hint);}
+  Pool pool(float[] points,Profile profile) {
+    if (points.length<6 || points.length>15000 || points.length%3!=0) return EMPTY;
     double[] p=profile.path(points,false);
     String candidates=decoder.predict(p,false);
-    if(candidates==null) return new Result(new String[0],false);
+    if(candidates==null) return EMPTY;
     SwipeMotion motion=new SwipeMotion(p);
     LinkedHashMap<String,Double> ranks=motion.rank(candidates,aliases);
     List<String> trio=new ArrayList<>(ranks.keySet());
     boolean uncertain=trio.size()>1 && ranks.get(trio.get(0))-ranks.get(trio.get(1))<=.5;
     if(uncertain) {
       String word=rescue.confidentWord(motion);
-      if (word!=null && !word.equals(trio.get(0)) && (trio.contains(word) || referenceContains(points,profile,word))) {
+      if (word!=null && !word.equals(trio.get(0)) && (trio.subList(0,Math.min(3,trio.size())).contains(word) || referenceContains(points,profile,word))) {
+        ranks.put(word,ranks.get(trio.get(0))+.001);
         trio.remove(word);
         trio.add(0,word);
-        if(trio.size()>3)trio.remove(3);
+
       }
     }
-    return new Result(trio.toArray(new String[0]),uncertain);
+    double[] scores=new double[trio.size()];
+    for(int i=0;i<scores.length;i++)scores[i]=ranks.get(trio.get(i));
+    return new Pool(trio.toArray(new String[0]),scores,uncertain);
   }
 
   private boolean referenceContains(float[] points,Profile profile,String word){

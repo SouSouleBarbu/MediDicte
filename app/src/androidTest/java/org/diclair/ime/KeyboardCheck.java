@@ -61,6 +61,25 @@ final class KeyboardCheck extends DictationService {
       try{
         KeyboardCheck k=new KeyboardCheck(test.getTargetContext());holder.set(k);k.toBoard();k.onWindowShown();
         Typing typing=(Typing)k.field("typing").get(k);Azerty v=typing.board;board.set(v);
+        // JournalCheck reuses the board fixture with collection on and its own voice sample.
+        // Exercise the standalone memory check independently while collection is off.
+        int flags=k.info.imeOptions;
+        if(!typing.tracking())try {
+          v.prefs.edit().putBoolean("ctxPhrase",true).putBoolean("ctxMedical",true).putBoolean("ctxVoice",true).apply();
+          typing.rememberDictation(0,"La douleur diminue.");
+          SwipeContext.Hint h=typing.hint("Traitement par ");
+          if(h.mask!=7||h.kind!=2||!h.spoken.contains("douleur"))throw new AssertionError("Indices du clavier");
+          typing.forget();
+          if(!typing.hint("").spoken.isEmpty())throw new AssertionError("Mémoire après sortie");
+          k.info.imeOptions=flags|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+          typing.rememberDictation(0,"Nouvelle consultation");
+          if(!typing.hint("Traitement par ").empty())throw new AssertionError("Champ privé");
+          out.putString("context_lifecycle","PASS");
+        }finally{
+          k.info.imeOptions=flags;
+          v.prefs.edit().remove("ctxPhrase").remove("ctxMedical").remove("ctxVoice").apply();
+          typing.forget();
+        }
         k.capture(test,"keys");Glide.prepare(test.getTargetContext(),init::countDown);
       }catch(Throwable e){fail.set(e);init.countDown();}
     });

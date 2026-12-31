@@ -74,6 +74,16 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"Glissement · Un point sur la suggestion indique une hésitation du moteur.",13,MUTED,false));
     option(controls,"Élargir les marges latérales","wide",false);
     root.addView(controls);space(root,12);
+      LinearLayout ctx=col(this);ctx.setBackground(bg(this,WHITE,22));pad(ctx,16,12);
+      ctx.addView(label(this,"Contexte du glissement",18,INK,true));
+      ctx.addView(label(this,"Ces aides réordonnent les suggestions sur le téléphone. Un point signale aussi un changement de premier choix.",13,MUTED,false));
+      String[] aids={"Mots précédents","Contexte médical","Dernière dictée"};
+      String[] help={"Fréquence des suites de deux ou trois mots.","Repère les indices cliniques et les prescriptions dans la phrase.","Favorise les mots déjà dictés dans ce champ pendant cinq minutes au maximum."};
+      for(int i=0;i<aids.length;i++){
+        option(ctx,aids[i],SwipeContext.KEYS[i],SwipeContext.enabled(i));
+        ctx.addView(label(this,help[i],13,MUTED,false));
+      }
+      root.addView(ctx);space(root,12);
     full(root,btn(this,"Commandes de dictée",false,v->startActivity(new Intent(this,DictationHelpActivity.class))),54);
     space(root,8);
     full(root,btn(this,"Journal et sauvegardes",false,v->startActivity(new Intent(this,JournalActivity.class))),54);

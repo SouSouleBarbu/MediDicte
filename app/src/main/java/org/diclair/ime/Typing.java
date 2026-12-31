@@ -18,6 +18,28 @@ final class Typing implements Azerty.Host {
   private final Journal store;
   private final CorrectionBook changes;
   private final Runnable checkpoint;
+  private Set<String> spoken=Collections.emptySet();
+  private final Runnable forgetVoice=()->spoken=Collections.emptySet();
+  private void clearVoice(){
+    Models.MAIN.removeCallbacks(forgetVoice);
+    forgetVoice.run();
+  }
+  private int contextMask(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    if(field==null||!service.deviceReady()||!CorrectionBook.allowed(field.inputType,field.imeOptions)){
+      clearVoice();
+      return 0;
+    }
+    int options=0;
+    for(int i=0;i<SwipeContext.KEYS.length;i++)
+      if(board.prefs.getBoolean(SwipeContext.KEYS[i],SwipeContext.enabled(i)))options|=1<<i;
+    if((options&SwipeContext.VOICE)==0)clearVoice();
+    return options;
+  }
+  SwipeContext.Hint hint(String left){
+    int options=contextMask();
+    return new SwipeContext.Hint(left,spoken,options);
+  }
   Typing(DictationService context){
     service=context;board=new Azerty(context,this);
     store=Journal.get(context);
@@ -39,11 +61,17 @@ final class Typing implements Azerty.Host {
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
   void forget(){
+    clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
     changes.finish();clear();board.cancelTouch();
   }
   void releaseSuggestions(){clear();board.cancelTouch();}
   void rememberDictation(int at,String inserted){
+    clearVoice();
+    if((contextMask()&SwipeContext.VOICE)!=0){
+      spoken=SwipeContext.spoken(inserted);
+      Models.MAIN.postDelayed(forgetVoice,300000);
+    }
     if(!tracking()||at<0)return;
     changes.edit(at,at,inserted,"dictation");
     if(store.options.getBoolean("voice",false)){
@@ -75,7 +103,7 @@ final class Typing implements Azerty.Host {
     if(shift==2)return s.toUpperCase(Locale.FRANCE);
     return s.substring(0,1).toUpperCase(Locale.FRANCE)+s.substring(1);
   }
-  private String begin(float[] points,int shift,boolean calibrated){
+  private String begin(float[] points,int shift,boolean calibrated,int mask){
     if(!tracking())return "";
     String id=Journal.uid();float[] trace=points.clone();
     float edge=board.edge;int width=board.getWidth(),height=board.getHeight();
@@ -87,7 +115,7 @@ final class Typing implements Azerty.Host {
           pts.put(new JSONArray().put(Math.round(trace[j])).put(Math.round(trace[j+1])).put(Math.round(trace[j+2])));
         o.put("points",pts).put("layout","azerty-1068x460-ms").put("profile",profile)
           .put("calibrated",calibrated).put("width",width).put("height",height).put("edge",edge)
-          .put("shift",shift).put("model","generic").put("status","pending");
+          .put("shift",shift).put("model","generic-ctx").put("contextOptions",mask).put("status","pending");
       }finally{Arrays.fill(trace,0);}
     });
     return id;
@@ -101,13 +129,14 @@ final class Typing implements Azerty.Host {
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
     boolean calibrated=false;
-    String id=begin(coords,shift,calibrated);
+    int mask=contextMask();
+    String id=begin(coords,shift,calibrated,mask);
     if(!TextUtils.isEmpty(ic.getSelectedText(0))){answer(id,"selection",new String[0],false);return;}
     if(!Glide.ready()){answer(id,"not_ready",new String[0],false);board.notice("Chargement du glissement…");return;}
     String left=before(ic),right=after(ic);
     int pos=service.cursor();
     long now=++ticket;
-    Glide.run(service,coords,calibrated,(result,risk)->{
+    Glide.run(service,coords,calibrated,hint(left),(result,risk)->{
       if(now!=ticket||service.typingConnection()!=ic||pos!=service.cursor()||
           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))){
         answer(id,"cancelled",result,risk);return;
@@ -176,11 +205,11 @@ final class Typing implements Azerty.Host {
       case "settings":service.openOptions();return;
       case "mic":service.toVoice();return;
       case "undo":return;
-      case "paste":changes.invalidate();ic.performContextMenuAction(android.R.id.paste);return;
+      case "paste":clearVoice();changes.invalidate();ic.performContextMenuAction(android.R.id.paste);return;
       case "left":case "right":
         service.sendDownUpKeyEvents(value.equals("left")?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);return;
       case "return":
-        if(!service.sendDefaultEditorAction(true))commit(ic,"\n");else changes.finish();
+        if(!service.sendDefaultEditorAction(true))commit(ic,"\n");else {clearVoice();changes.finish();}
         return;
       case "del":
         if(!TextUtils.isEmpty(ic.getSelectedText(0))){commit(ic,"");return;}

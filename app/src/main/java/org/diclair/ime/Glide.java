@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Offline swipe recognizer. Never reads the surrounding field or the dictated text. */
+/** Offline swipe recognizer. Only consumes the supplied in-memory hints. */
 final class Glide {
   private static final ExecutorService worker = Executors.newSingleThreadExecutor();
   private static final Handler ui = new Handler(Looper.getMainLooper());
@@ -24,7 +24,7 @@ final class Glide {
     File home=new File(app.getNoBackupFilesDir(),"azerty-"+BuildConfig.VERSION_CODE);
     if(!home.isDirectory()&&!home.mkdirs())throw new IOException("Répertoire indisponible");
     byte[] buf=new byte[65536];
-    for(String name:new String[]{"lex.tsv","libre.bin","model100.bin","substances.txt"}){
+    for(String name:new String[]{"lex.tsv","libre.bin","model100.bin","substances.txt","clinical.txt","grams.bin"}){
       File file=new File(home,name);
       File tmp=new File(home,name+".tmp");
       // Both decoder slots in the native API use the same synthetic reference network.
@@ -53,22 +53,25 @@ final class Glide {
   }
 
   // Serialise test replays with the worker because the two native decoders reuse scratch arrays.
-  private static synchronized SwipeModel.Result decode(Context app,float[] points,SwipeModel.Profile profile) throws IOException {
-    return init(app).decode(points,profile);
+  static synchronized SwipeModel.Pool pool(Context app,float[] points,SwipeModel.Profile profile) throws IOException {
+    return init(app).pool(points,profile);
+  }
+  static SwipeModel.Result rank(SwipeModel.Pool p,SwipeContext.Hint hint){
+    return model.rank(p,hint);
   }
 
   /** For the instrumentation runner only. Inputs are uncalibrated x,y,time triples on the canonical board. */
   static String[] replay(Context c,float[] points,boolean pixel) throws IOException {
-    return decode(c.getApplicationContext(),points,pixel? SwipeModel.Profile.PIXEL:SwipeModel.Profile.SAMSUNG).words;
+    return rank(pool(c.getApplicationContext(),points,pixel? SwipeModel.Profile.PIXEL:SwipeModel.Profile.SAMSUNG),null).words;
   }
 
   interface Callback {void done(String[] choices,boolean warning);}
 
-  static void run(Context c,float[] points,boolean calibrated,Callback callback) {
+  static void run(Context c,float[] points,boolean calibrated,SwipeContext.Hint hint,Callback callback) {
     Context app=c.getApplicationContext();
     worker.execute(()->{
       SwipeModel.Result result;
-      try { result=decode(app,points,profile(calibrated)); }
+      try { result=rank(pool(app,points,profile(calibrated)),hint); }
       catch(IOException|RuntimeException|LinkageError|OutOfMemoryError ignored) {
         result=new SwipeModel.Result(new String[0],false);
       } finally { Arrays.fill(points,0); }
