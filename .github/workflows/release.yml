@@ -61,11 +61,15 @@ jobs:
         run: |
           set -euo pipefail
           apk="MediDicte-${TAG#v}.apk"
-          tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          test -x "$tools"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          tools="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [[ ! -x "$tools" ]]; then sdkmanager 'build-tools;35.0.0'; fi
+          "$tools" version
           signer=f1bed7044208319e29d2d2e306b100dc45c4681723a6175bb409fd36ad0d714b
           old=13fe9aa65f6f8aa049b04e7d3c8f87d080956bcd7a91801281cebeb2eed18dad
           "$tools" verify --print-certs "$apk" > cert.txt
+          grep -F 'certificate SHA-256 digest:' cert.txt
           grep -Fx "Signer #1 certificate SHA-256 digest: $signer" cert.txt
           test "$(grep -c 'certificate SHA-256 digest:' cert.txt)" = 1
           "$tools" lineage --in "$apk" --print-certs > history.txt
@@ -100,5 +104,5 @@ jobs:
              [$before[0].assets[] | select(.name!="SHA256SUMS.txt") | [.id,.name,.digest,.state]]) and
             (.assets | length==(if $tag=="v0.2.0" then 3 else 2 end))' checked.json
           if jq -e '.draft' checked.json; then
-            gh api --method PATCH "$REPO/releases/$id" -F draft=false -F prerelease=true --jq .html_url
+            gh api --method PATCH "$REPO/releases/$id" -f tag_name="$TAG" -f target_commitish="$commit" -F draft=false -F prerelease=true --jq .html_url
           fi
