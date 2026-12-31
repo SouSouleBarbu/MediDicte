@@ -72,10 +72,12 @@ final class CorrectionBook {
       int a=t.start,b=t.end();
       if(right<a||right==a&&left<a){t.start+=change;continue;}
       if(left>b)continue;
+      // Replacing a trailing separator never changes the word to its left.
+      if(left==b&&right>left&&a!=b){flush(t);continue;}
       if(left==right&&left==b&&a!=b&&(!piece(value)||method.equals("glide"))){flush(t);continue;}
       if(left==right&&left==a&&a!=b&&!piece(value)){t.start+=change;continue;}
       if(a==b&&left==a&&right==a&&!piece(value)){
-        if(method.equals("glide")&&value.startsWith(" ")&&piece(value.substring(1))){
+        if(method.equals("glide")&&FrenchSpacing.padded(value)&&piece(value.substring(1))){
           t.start++;set(t,value.substring(1),method);continue;
         }
         flush(t);it.remove();continue;
@@ -84,8 +86,8 @@ final class CorrectionBook {
         String next=t.text.substring(0,left-a)+value+t.text.substring(right-a);
         if(next.length()<=60){set(t,next,method);continue;}
       }
-      if(left<=a&&right>=b&&a-left<=1&&b==right&&piece(value.trim())){
-        String next=value.trim();t.start=left+value.indexOf(next);
+      if(left<=a&&right>=b&&a-left<=1&&b==right&&piece(FrenchSpacing.bare(value))){
+        String next=FrenchSpacing.bare(value);t.start=left+value.indexOf(next);
         set(t,next,method);continue;
       }
       if(!t.voice){t.status="ambiguous";t.dirty=true;}

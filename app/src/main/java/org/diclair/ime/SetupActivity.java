@@ -80,6 +80,8 @@ public final class SetupActivity extends Activity {
     option(controls,"Dicter dès l’ouverture","auto",false);
     option(controls,"Majuscules automatiques","autoCaps",true);
     controls.addView(label(this,"Au début des phrases, en frappe et en glissement. La dictée et les textes collés restent inchangés.",13,MUTED,false));
+    option(controls,"Espacement français","frenchSpacing",true);
+    controls.addView(label(this,"Espaces insécables avant les signes doubles et dans les guillemets. La virgule et le point restent accolés au mot. Les champs spécialisés gardent leur saisie directe.",13,MUTED,false));
     option(controls,"Suggestions à la frappe","typedSuggestions",true);
     controls.addView(label(this,"Les mots sont proposés au-dessus du clavier. Touche une proposition pour la choisir.",13,MUTED,false));
     space(controls,8);

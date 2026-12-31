@@ -27,6 +27,12 @@ final class EditHistory {
     private final Frame state;
     private final int generation;
     private Mark(Frame state,int generation){this.state=state;this.generation=generation;}
+    // Reuse the synchronous state instead of asking the host app for each character again.
+    String preceding(int limit){
+      return state.lo==state.hi?state.text.substring(Math.max(0,state.lo-limit),state.lo):"";
+    }
+    int start(){return state.lo;}
+    int end(){return state.hi;}
   }
   private static final class Frame {
     final String text;

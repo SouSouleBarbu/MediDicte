@@ -60,9 +60,9 @@ final class Typing implements Azerty.Host {
       return;
     }
     if(!Character.isLetter(text.codePointBefore(text.length()))&&!"-’'".contains(text)){resetWord();return;}
-    if(text.startsWith(" "))resetWord();
+    if(FrenchSpacing.padded(text))resetWord();
     if(board.casing.manual())manualCase=true;
-    typedTail+=text.trim();
+    typedTail+=FrenchSpacing.bare(text);
     if(typedTail.length()>60){typedTail="";manualCase=true;}
   }
   private final ArrayList<String> following=new ArrayList<>();
@@ -182,6 +182,11 @@ final class Typing implements Azerty.Host {
     else if(!typed.isEmpty()&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
     refreshCase();
   }
+  private boolean frenchSpacing(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    return !board.layout.literal()&&field!=null&&SentenceCase.eligible(field.inputType)
+        &&!literal(field)&&board.prefs.getBoolean(FrenchSpacing.SETTING,true);
+  }
   private boolean autoCaps(){
     EditorInfo info=service.getCurrentInputEditorInfo();
     return info!=null&&SentenceCase.eligible(info.inputType)&&!literal(info)&&board.prefs.getBoolean("autoCaps",true);
@@ -193,7 +198,7 @@ final class Typing implements Azerty.Host {
     CharSequence left=ic.getTextBeforeCursor(SentenceCase.WINDOW,0);
     boolean uppercase=left==null
         ? (ic.getCursorCapsMode(android.text.TextUtils.CAP_MODE_SENTENCES)&android.text.TextUtils.CAP_MODE_SENTENCES)!=0
-        : SentenceCase.begins(left,false);
+        : SentenceCase.begins(left,frenchSpacing()&&FrenchSpacing.endsSentence(left));
     board.updateCase(uppercase);
   }
   private String before(InputConnection ic){
@@ -292,8 +297,8 @@ final class Typing implements Azerty.Host {
         result[i]=SentenceCase.word(result[i],mode,automatic);
         if(implicitName)result[i]=NameSuggestions.capitalized(result[i],left,ContactNames.current(service),ContactNames.given(service));
       }
-      boolean pad=left.length()>0&&!Character.isWhitespace(left.charAt(left.length()-1))&&"([«’'-/".indexOf(left.charAt(left.length()-1))<0;
-      String insertion=(pad?" ":"")+result[0];
+      String pad=FrenchSpacing.glidePrefix(left,frenchSpacing());
+      String insertion=pad+result[0];
       EditHistory.Mark mark=edits.before(ic,pos,pos);
       writing=true;boolean success;
       try{success=ic.commitText(insertion,1);}finally{writing=false;}
@@ -316,7 +321,7 @@ final class Typing implements Azerty.Host {
           lastId=id;answer(id,"inserted",result,risk,snapshot,matches,personal);
           changes.edit(pos,pos,insertion,"glide");
           if(confidential(result[0]))service.pastedInField=true;
-          else changes.gesture(id,pos<0?-1:pos+(pad?1:0),result[0]);
+          else changes.gesture(id,pos<0?-1:pos+pad.length(),result[0]);
           queue();
         }
       }else answer(id,success?"unknown":"rejected",result,risk,snapshot,matches);
@@ -329,7 +334,7 @@ final class Typing implements Azerty.Host {
     if(!before(ic).equals(last.substring(Math.max(0,last.length()-140)))||!after(ic).equals(suffix))return false;
     int position=service.cursor();
     if(expected>=0&&position!=expected)return false;
-    String value=word.isEmpty()?"":(applied.startsWith(" ")?" ":"")+word;
+    String value=word.isEmpty()?"":(FrenchSpacing.padded(applied)?applied.substring(0,1):"")+word;
     String newLeft=prefix+value,newRight=suffix;
     if(value.equals(applied)){
       if(tracking())changes.confirm(lastId);clear();
@@ -363,7 +368,32 @@ final class Typing implements Azerty.Host {
     if(!text.isEmpty()&&" \n.,;:!?…)»\"/·#%+&(".contains(text))finishName(ic);
     int a=service.rangeFrom(),b=service.rangeTo();
     EditHistory.Mark mark=edits.before(ic,a,b);
-    if(ic.commitText(text,1)){
+    if(mark!=null){a=mark.start();b=mark.end();}
+    boolean committed;
+    if(!text.isEmpty()&&a>=0&&a==b&&text.codePointCount(0,text.length())==1&&frenchSpacing()){
+      String left=mark!=null?mark.preceding(FrenchSpacing.WINDOW):
+          TextUtils.isEmpty(ic.getSelectedText(0))?before(ic):"";
+      FrenchSpacing.Change change=FrenchSpacing.plan(left,text);
+      if(change.remove>0){
+        String original=left.substring(left.length()-change.remove);
+        // Keep removal and insertion in one undo step. Only delete verified horizontal spaces.
+        if(ic!=service.typingConnection())return;
+        if(!TextUtils.isEmpty(ic.getSelectedText(0))||!before(ic).equals(left))return;
+        writing=true;ic.beginBatchEdit();
+        try{
+          if(ic.deleteSurroundingText(change.remove,0)){
+            text=change.insert;
+            committed=ic.commitText(text,1);
+            if(!committed){ic.commitText(original,1);changes.invalidate();}
+            else a-=change.remove;
+          }else committed=ic.commitText(text,1);
+        }finally{ic.endBatchEdit();writing=false;}
+      }else{
+        text=change.insert;
+        committed=ic.commitText(text,1);
+      }
+    }else committed=ic.commitText(text,1);
+    if(committed){
       edits.record(ic,mark);
       updateTail(text);
       if(!text.isEmpty()&&Character.isLetter(text.codePointBefore(text.length())))scheduleSuggestions();

@@ -78,6 +78,7 @@ public final class LocalCheck extends Instrumentation {
       TypeSuggestionsCheck.run(this,out);
       EditHistoryCheck.run(this,out);
       TypingExtrasCheck.run(this,out);
+      FrenchSpacingCheck.run(this,out);
       ContactNamesCheck.run(this,out);
       FieldModesCheck.run(this,out);
       ReplayCheck.run(this,out);
