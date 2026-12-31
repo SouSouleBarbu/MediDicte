@@ -11,7 +11,14 @@ import java.util.regex.Pattern;
 final class PersonalWords {
   static final ExecutorService WORKER=Executors.newSingleThreadExecutor();
   private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{M}][\\p{L}\\p{M}\\p{N}’'\\-]{0,59}");
-  private static List<String> cached;
+  private static volatile List<String> cached;
+  // Fail closed until the personal dictionary has been loaded on the worker.
+  static boolean protects(String raw){
+    List<String> words=cached;
+    if(words==null)return true;
+    for(String w:words)if(raw.equalsIgnoreCase(w))return true;
+    return false;
+  }
   private static boolean warmed;
   static String clean(CharSequence input){
     if(input==null)return "";
@@ -23,7 +30,9 @@ final class PersonalWords {
     if(warmed)return;
     warmed=true;
     WORKER.execute(()->{
-      try{Predictions.prepare(app);TypeSuggestions.prepare(app);NameSuggestions.loadLexicon(app);words(app);}catch(Exception ignored){}
+      try{Predictions.prepare(app);words(app);}catch(Exception ignored){}
+      try{TypoCorrector.load(app.getAssets());}catch(Exception ignored){}
+      try{TypeSuggestions.prepare(app);NameSuggestions.loadLexicon(app);}catch(Exception ignored){}
     });
   }
   static List<String> words(Context c){

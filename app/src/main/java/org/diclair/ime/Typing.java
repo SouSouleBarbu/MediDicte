@@ -173,7 +173,7 @@ final class Typing implements Azerty.Host {
   void clear(){
     Models.MAIN.removeCallbacks(suggestLater);
     Models.MAIN.removeCallbacks(predictLater);
-    predicting=false;nextContext="";nextOwner=null;accent=null;
+    predicting=false;nextContext="";nextOwner=null;accent=null;spelling=null;
     learning=null;learnable=null;
     choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
@@ -183,6 +183,8 @@ final class Typing implements Azerty.Host {
     if(start!=end||(expected!=-1&&start!=expected)){resetWord();clear();}
     else if((predicting||!typed.isEmpty())&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
     else if(accent!=null&&!accent.left.equals(beforeOrEmpty()))accent=null;
+    else if(spelling!=null&&!spelling.left.equals(beforeOrEmpty()))spelling=null;
+    else if(!typedTail.isEmpty()&&!beforeOrEmpty().endsWith(typedTail))resetWord();
     refreshCase();
   }
   private boolean frenchSpacing(){
@@ -470,8 +472,56 @@ final class Typing implements Azerty.Host {
     board.consumeCase();refreshCase();afterChoice(ic,newLeft,right);
     return true;
   }
+  // A single, reversible edit replaces only the word just typed and adds its delimiter.
+  private Accent spelling;
+  private boolean finishSpelling(InputConnection ic,String separator){
+    String raw=typedTail;
+    if(raw.length()<4||raw.length()>28||manualCase||!board.prefs.getBoolean("autoCorrect",true)
+        ||!allowNames()||board.layout.literal()||!service.deviceReady())return false;
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    int variation=field.inputType&android.text.InputType.TYPE_MASK_VARIATION;
+    if(variation==android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME||
+        variation==android.text.InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS||
+        (field.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)!=0)return false;
+    TypoCorrector engine=TypoCorrector.current();
+    if(engine==null||!TextUtils.isEmpty(ic.getSelectedText(0)))return false;
+    int pos=service.cursor();
+    EditHistory.Mark mark=edits.before(ic,pos,pos);
+    if(mark==null||mark.start()!=mark.end())return false;
+    pos=mark.start();
+    String left=mark.preceding(140);
+    if(!left.endsWith(raw))return false;
+    String context=left.substring(0,left.length()-raw.length());
+    String word=engine.correct(context,raw,board.prefs.getBoolean("ctxPhrase",true));
+    if(raw.equals(word)||PersonalWords.protects(raw)||confidential(raw)||confidential(word))return false;
+    String name=NameSuggestions.capitalized(raw,context,ContactNames.current(service),ContactNames.given(service));
+    if(!raw.equals(name))return false;
+    CharSequence suffix=ic.getTextAfterCursor(24,0);
+    if(suffix==null)return false;
+    String right=suffix.toString();
+    if(!right.isEmpty()&&!Character.isWhitespace(right.charAt(0))&&!Character.isSpaceChar(right.charAt(0))
+        &&",;:!?…»)]".indexOf(right.charAt(0))<0)return false;
+    String insert=word+separator;
+    if(frenchSpacing()){
+      FrenchSpacing.Change change=FrenchSpacing.plan(context+word,separator);
+      if(change.remove!=0)return false;
+      insert=word+change.insert;
+    }
+    if(!writeKey(ic,left,raw.length(),insert))return false;
+    edits.record(ic,mark);
+    resetWord();
+    String now=context+insert;
+    spelling=new Accent(ic,now.substring(Math.max(0,now.length()-140)),right,raw,insert);
+    board.consumeCase();refreshCase();
+    if(separator.equals(" "))requestNext();
+    if(tracking()){
+      changes.edit(pos-raw.length(),pos,insert,"manual");changes.checkpoint();queue();
+    }
+    return true;
+  }
   private void commit(InputConnection ic,String text){commit(ic,text,null);}
   private void commit(InputConnection ic,String text,Accent prior){
+    if(text.length()==1&&" .,;:!?…»".contains(text)&&finishSpelling(ic,text))return;
     if(!text.isEmpty()&&" \n.,;:!?…)»\"/·#%+&(".contains(text))finishName(ic);
     int a=service.rangeFrom(),b=service.rangeTo();
     EditHistory.Mark mark=edits.before(ic,a,b);
@@ -545,7 +595,7 @@ final class Typing implements Azerty.Host {
     }finally{ic.endBatchEdit();writing=false;}
   }
   private boolean unaccent(InputConnection ic,Accent prior){
-    if(prior==null||!contextual()||!TextUtils.isEmpty(ic.getSelectedText(0)))return false;
+    if(prior==null||!allowNames()||!TextUtils.isEmpty(ic.getSelectedText(0)))return false;
     int pos=service.cursor();
     EditHistory.Mark mark=edits.before(ic,pos,pos);
     if(mark!=null){if(mark.start()!=mark.end())return false;pos=mark.start();}
@@ -773,7 +823,7 @@ final class Typing implements Azerty.Host {
       following.add(board.shift==1&&!board.casing.manual()?value.toLowerCase(Locale.FRANCE):value);
       return;
     }
-    Accent priorAccent=accent;
+    Accent priorAccent=accent,priorSpelling=spelling;
     boolean gap=value.codePointCount(0,value.length())==1&&needsGap(ic,value);
     clear();
     switch(value){
@@ -790,6 +840,7 @@ final class Typing implements Azerty.Host {
         if(!service.sendDefaultEditorAction(true))commit(ic,"\n");else {clearVoice();changes.finish();}
         return;
       case "del":
+        if(unaccent(ic,priorSpelling)){resetWord();return;}
         if(unaccent(ic,priorAccent))return;
         if(!TextUtils.isEmpty(ic.getSelectedText(0))){commit(ic,"");return;}
         int pos=service.cursor();

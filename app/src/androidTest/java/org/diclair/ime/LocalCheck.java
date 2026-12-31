@@ -80,6 +80,11 @@ public final class LocalCheck extends Instrumentation {
       TypingExtrasCheck.run(this,out);
       FrenchSpacingCheck.run(this,out);
       NextWordCheck.run(this,out);
+      TypoBenchmark.run(this,out);
+      TypoHoldout.run(this,out);
+      TypoFinal.run(this,out);
+      TypoAudit.run(this,out);
+      TypoEditorCheck.run(this,out);
       ContactNamesCheck.run(this,out);
       FieldModesCheck.run(this,out);
       ReplayCheck.run(this,out);

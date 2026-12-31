@@ -86,6 +86,8 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"Après une espace ou le choix d’un mot, touche une suite proposée pour l’insérer. Les choix tiennent compte des mots précédents.",13,MUTED,false));
     option(controls,"Accents automatiques","autoAccents",true);
     controls.addView(label(this,"Par exemple « je suis à » et « il a ». Continue à taper pour écrire « avec ». Retour arrière juste après l’accent restitue la lettre d’origine.",13,MUTED,false));
+    option(controls,"Correction automatique","autoCorrect",true);
+    controls.addView(label(this,"À l’espace ou à la ponctuation, corrige les fautes de frappe probables. Retour arrière rétablit le mot saisi. Les médicaments reconnus sont exclus.",13,MUTED,false));
     option(controls,"Suggestions à la frappe","typedSuggestions",true);
     controls.addView(label(this,"Les mots sont proposés au-dessus du clavier. Touche une proposition pour la choisir.",13,MUTED,false));
     space(controls,8);
