@@ -1,0 +1,107 @@
+package org.diclair.ime;
+
+import android.content.*;
+import android.security.keystore.*;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Kept outside the exportable journal. All disk/Keystore operations run on a serial worker. */
+final class PersonalMemory {
+  static final String ENABLED="learnSwipe", COUNT="learnCount", ERROR="learnError";
+  private static final String EPOCH="learnEpoch", DATA="learnData", ALIAS="org.diclair.ime.ranking.1";
+  private static final byte[] AAD="PersonalRanker/1".getBytes(StandardCharsets.US_ASCII);
+  static final ExecutorService IO=Executors.newSingleThreadExecutor();
+  private static volatile PersonalRanker model;
+  private static volatile int loaded=-1;
+  static boolean enabled(SharedPreferences p){
+    return p.getBoolean("on",false)&&p.getBoolean(ENABLED,false);
+  }
+  static int epoch(SharedPreferences p){return p.getInt(EPOCH,0);}
+  static synchronized void setting(SharedPreferences p,boolean on){
+    p.edit().putBoolean(ENABLED,on).putInt(EPOCH,epoch(p)+1).apply();
+    loaded=-1;model=null;
+    if(on)prepare(p);
+  }
+  static synchronized void reset(SharedPreferences p){
+    p.edit().remove(DATA).remove(ERROR).remove(COUNT).putInt(EPOCH,epoch(p)+1).apply();
+    loaded=-1;model=null;
+    IO.execute(()->{
+      try{
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        if(ks.containsAlias(ALIAS))ks.deleteEntry(ALIAS);
+      }catch(Exception e){p.edit().putBoolean(ERROR,true).apply();}
+    });
+    if(enabled(p))prepare(p);
+  }
+  private static SecretKey secret(boolean create)throws Exception{
+    KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+    if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+    if(!create)throw new GeneralSecurityException();
+    KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");
+    g.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setKeySize(256)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+    return g.generateKey();
+  }
+  static PersonalRanker read(SharedPreferences p)throws Exception{
+    String data=p.getString(DATA,null);
+    if(data==null)return new PersonalRanker();
+    byte[] blob=Base64.decode(data,Base64.NO_WRAP);
+    if(blob.length<32||blob.length>350000)throw new GeneralSecurityException();
+    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(Cipher.DECRYPT_MODE,secret(false),new GCMParameterSpec(128,blob,0,12));
+    cipher.updateAAD(AAD);
+    byte[] bytes=cipher.doFinal(blob,12,blob.length-12);
+    try{return PersonalRanker.decode(bytes);}finally{Arrays.fill(bytes,(byte)0);}
+  }
+  private static boolean valid(SharedPreferences p,int version){return enabled(p)&&epoch(p)==version;}
+  static void prepare(SharedPreferences p){
+    int version=epoch(p);
+    if(!enabled(p)||loaded==version)return;
+    IO.execute(()->{
+      if(!valid(p,version)||loaded==version)return;
+      try{
+        PersonalRanker m=read(p);
+        synchronized(PersonalMemory.class){
+          if(valid(p,version)){model=m;loaded=version;}
+        }
+      }catch(Exception failure){if(valid(p,version))p.edit().putBoolean(ERROR,true).apply();}
+    });
+  }
+  static final class Sample {
+    final short[] path;
+    final int domain,version;
+    Sample(float[] points,int d,SharedPreferences p){
+      path=PersonalRanker.path(points);domain=d;version=epoch(p);
+    }
+    String[] order(SharedPreferences p,String[] base){
+      PersonalRanker m=model;
+      return m==null||loaded!=version||!valid(p,version)?base:m.order(path,base,domain);
+    }
+    void choose(SharedPreferences p,String[] displayed,String chosen){
+      if(!valid(p,version)||path==null)return;
+      String[] words=displayed.clone();
+      IO.execute(()->{
+        if(!valid(p,version))return;
+        try{
+          PersonalRanker next=read(p);
+          if(!next.add(path,words,chosen,domain))return;
+          byte[] bytes=next.encode();String text;
+          try{text=Base64.encodeToString(Journal.encrypt(secret(true),bytes,AAD),Base64.NO_WRAP);}
+          finally{Arrays.fill(bytes,(byte)0);}
+          synchronized(PersonalMemory.class){
+            if(!valid(p,version))return;
+            if(!p.edit().putString(DATA,text).putInt(COUNT,next.size()).remove(ERROR).commit())
+              throw new java.io.IOException();
+            model=next;loaded=version;
+          }
+        }catch(Exception failure){if(valid(p,version))p.edit().putBoolean(ERROR,true).apply();}
+      });
+    }
+  }
+}

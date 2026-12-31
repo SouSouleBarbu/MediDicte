@@ -77,6 +77,28 @@ final class Typing implements Azerty.Host {
   private InputConnection owner;
   private final Journal store;
   private final CorrectionBook changes;
+  private PersonalMemory.Sample learning;
+  private String[] learnable;
+  private Runnable learnLater;
+  private void discardChoice(){
+    if(learnLater!=null)Models.MAIN.removeCallbacks(learnLater);
+    learnLater=null;
+  }
+  private void acceptChoice(){
+    Runnable save=learnLater;
+    discardChoice();
+    if(save!=null)save.run();
+  }
+  private boolean canLearn(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    return PersonalMemory.enabled(store.options)&&tracking()&&!service.pastedInField&&
+        field!=null&&!literal(field)&&!localDemo(field)&&
+        (field.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0;
+  }
+  private boolean safeChoices(String[] words){
+    for(String w:words)if(confidential(w))return false;
+    return true;
+  }
   private final Runnable checkpoint;
   private Set<String> spoken=Collections.emptySet();
   private final Runnable forgetVoice=()->spoken=Collections.emptySet();
@@ -103,7 +125,7 @@ final class Typing implements Azerty.Host {
   }
   Typing(DictationService context){
     service=context;board=new Azerty(context,this);
-    store=Journal.get(context);
+    store=Journal.get(context);PersonalMemory.prepare(store.options);
     changes=new CorrectionBook((id,voice,original,after,status)->{
       if(!store.options.getBoolean("on",false)||confidential(original)||confidential(after))return;
       if(voice&&(!store.options.getBoolean("voice",false)||after.equals(original)))return;
@@ -122,7 +144,7 @@ final class Typing implements Azerty.Host {
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
   void forget(){
-    session++;resetWord();
+    acceptChoice();session++;resetWord();
     clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
     // A restarted editor may reuse the connection. Invalidate the previous selection before cancelTouch().
@@ -150,6 +172,7 @@ final class Typing implements Azerty.Host {
   }
   void clear(){
     Models.MAIN.removeCallbacks(suggestLater);
+    learning=null;learnable=null;
     choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
   }
@@ -197,6 +220,9 @@ final class Typing implements Azerty.Host {
     return id;
   }
   private void answer(String id,String status,String[] suggestions,boolean warn,TraceContext snapshot,String[] matches){
+    answer(id,status,suggestions,warn,snapshot,matches,false);
+  }
+  private void answer(String id,String status,String[] suggestions,boolean warn,TraceContext snapshot,String[] matches,boolean personalized){
     if(id.isEmpty())return;
     Journal journal=store;
     TraceContext allowed=snapshot!=null&&snapshot.session==session&&tracking()&&journal.contextEnabled()?snapshot:null;
@@ -211,6 +237,7 @@ final class Typing implements Azerty.Host {
     boolean include=allowed!=null&&!protect&&!skipContext;
     journal.record(id,"gesture_result",o->{
       o.put("status",status).put("choices",new JSONArray(Arrays.asList(safe))).put("uncertain",warn);
+      if(personalized)o.put("personalized",true);
       if(include)journal.addContext(o,allowed,matches);
     });
   }
@@ -236,6 +263,10 @@ final class Typing implements Azerty.Host {
     TraceContext snapshot=TraceContext.capture(capture,left,used,consent,activeSession);
     if(selection){answer(id,"selection",new String[0],false,snapshot,new String[0]);return;}
     if(!ready){answer(id,"not_ready",new String[0],false,snapshot,new String[0]);board.notice("Chargement du glissement…");return;}
+    acceptChoice();
+    boolean learn=canLearn();
+    if(learn)PersonalMemory.prepare(store.options);
+    PersonalMemory.Sample sample=learn?new PersonalMemory.Sample(coords,used.kind,store.options):null;
     String right=after(ic);
     int pos=service.cursor();
     long now=++ticket;waiting=now;
@@ -250,6 +281,13 @@ final class Typing implements Azerty.Host {
         answer(id,"cancelled",result,risk,snapshot,matches);return;
       }
       if(result.length==0){answer(id,"no_match",result,risk,snapshot,matches);board.notice("Geste non reconnu");flushFollowing();return;}
+      boolean personal=false;
+      boolean eligible=sample!=null&&canLearn()&&safeChoices(result);
+      if(eligible){
+        String[] sorted=sample.order(store.options,result);
+        personal=sorted!=result;
+        result=sorted;
+      }
       for(int i=0;i<result.length;i++){
         result[i]=SentenceCase.word(result[i],mode,automatic);
         if(implicitName)result[i]=NameSuggestions.capitalized(result[i],left,ContactNames.current(service),ContactNames.given(service));
@@ -268,10 +306,14 @@ final class Typing implements Azerty.Host {
           displayed=Arrays.copyOf(result,3);
           displayed[2]=contact;choiceRevision=revision;
         }
-        board.setChoices(displayed,risk);
+        board.setChoices(displayed,risk||personal);
+        if(eligible&&safeChoices(result)){
+          learning=sample;
+          learnable=displayed==result?result.clone():Arrays.copyOf(result,2);
+        }
         rememberGap(ic,left+insertion,right);
         if(!id.isEmpty()&&tracking()){
-          lastId=id;answer(id,"inserted",result,risk,snapshot,matches);
+          lastId=id;answer(id,"inserted",result,risk,snapshot,matches,personal);
           changes.edit(pos,pos,insertion,"glide");
           if(confidential(result[0]))service.pastedInField=true;
           else changes.gesture(id,pos<0?-1:pos+(pad?1:0),result[0]);
@@ -294,6 +336,8 @@ final class Typing implements Azerty.Host {
       rememberGap(ic,newLeft,newRight);return true;
     }
     String prior=applied;
+    PersonalMemory.Sample example=learning;
+    String[] choices=learnable;
     EditHistory.Mark mark=edits.before(ic,position,position);
     clear();writing=true;ic.beginBatchEdit();
     try{
@@ -303,6 +347,13 @@ final class Typing implements Azerty.Host {
       else if(tracking()){
         changes.edit(position-prior.length(),position,value,"suggestion");
         changes.checkpoint();queue();
+        if(example!=null&&choices!=null&&!word.isEmpty()&&canLearn()&&safeChoices(choices)
+            &&ic==service.typingConnection()&&before(ic).endsWith(value)&&after(ic).equals(newRight)){
+          // A quick undo or backspace retracts a mistaken tap. Never train from silence.
+          discardChoice();
+          learnLater=()->{learnLater=null;example.choose(store.options,choices,word);};
+          Models.MAIN.postDelayed(learnLater,1500);
+        }
       }
       if(!value.isEmpty())rememberGap(ic,newLeft,newRight);
       return true;
@@ -444,6 +495,7 @@ final class Typing implements Azerty.Host {
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
     boolean undo=key.equals("undo"),redo=key.equals("redo");
+    if(undo||redo||key.equals("cut"))discardChoice();
     String prior=applied;
     int pos=service.cursor();
     resetWord();clear();
@@ -493,6 +545,7 @@ final class Typing implements Azerty.Host {
   @Override public void action(String value){
     InputConnection ic=service.typingConnection();if(ic==null)return;
     if(board.layout.literal()){literalAction(ic,value);return;}
+    if(value.equals("del")||value.startsWith("deleteWords:"))discardChoice();
     if(value.startsWith("choice")){
       if(choiceRevision!=-1&&(choiceRevision!=ContactNames.revision()||!ContactNames.enabled(service))){clear();return;}
       int k=value.charAt(6)-'0';

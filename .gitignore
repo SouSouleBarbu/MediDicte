@@ -19,6 +19,9 @@ local.properties
 .DS_Store
 /app/src/androidTest/assets/ctx051/
 /app/src/androidTest/assets/essaiD/
+/app/src/androidTest/assets/personalReplay/
+*.mdlog
+MediDicte-Bilan-*.json
 /app/src/main/assets/glide/model100.bin
 /app/src/main/assets/glide/tuned.bin
 *.jsonl

@@ -81,7 +81,10 @@ public final class LocalCheck extends Instrumentation {
       ContactNamesCheck.run(this,out);
       FieldModesCheck.run(this,out);
       ReplayCheck.run(this,out);
+      PersonalReplay.run(this,out);
       JournalCheck.run(this,out);
+      JournalSummaryCheck.run(this,out);
+      PersonalCheck.run(this,out);
       boolean enabled = false;
       for (InputMethodInfo i :
           c.getSystemService(InputMethodManager.class).getEnabledInputMethodList())

@@ -1,5 +1,15 @@
 # Lire les exports de MédiDicte sous Windows
 
+## Mode USB en clair de la version 0.5.6
+
+Le script **Synchroniser-Journaux.ps1** copie les lots JSONL et les bilans JSON déjà exportés par le Pixel. Il ne supprime pas les fichiers du téléphone et ne remplace jamais une copie existante. Il vérifie les empreintes des fichiers. Les lots sont lisibles sans clé et peuvent contenir des informations sensibles. Ne partage pas le dossier. Désactiver la synchronisation ne supprime pas les copies existantes.
+
+Lance le script avec PowerShell 7.4 ou plus récent. Les paramètres **-Serie**, **-Destination** et, si nécessaire, **-Adb** indiquent le Pixel autorisé, le dossier Drive privé existant sur ton ordinateur et le chemin du programme adb.exe. **-Source** limite la copie à l’identifiant d’export du téléphone, le premier groupe de 12 caractères du nom du lot. La tâche de synchronisation de ce PC utilise ce filtre.
+
+**Bilan-Journaux.py** lit les fichiers du dossier et n'affiche que des statistiques. Lance ce script avec Python 3 et le chemin du dossier comme unique argument. La semaine couvre les sept derniers jours. Les événements d’un même geste sont réunis. Les retouches ne prouvent pas à elles seules une erreur.
+
+## Mode archives chiffrées
+
 Les fichiers **.mdlog** sont chiffrés. Une fois déchiffrés, les fichiers **.jsonl** peuvent contenir des mots médicaux, des corrections personnelles, des mots précédant un geste et des mots déjà dictés. Garde-les dans un dossier privé hors synchronisation. N’utilise Drive que pour les lots chiffrés et si ton usage le permet. Ne mets jamais la clé dans ce dossier.
 
 ## 1. Récupérer les lots du téléphone

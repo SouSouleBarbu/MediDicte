@@ -82,7 +82,7 @@ final class JournalCheck {
       KeyboardCheck.checkBoard(test,result,true);
       Journal.IO.submit(()->{}).get(10,TimeUnit.SECONDS);
       Journal.Batch b=j.pack(after,Journal.LIMIT);
-      if(b==null||b.count!=3)throw new AssertionError("Événements de contexte");
+      if(b==null||b.count!=3)throw new AssertionError("Événements de contexte "+(b==null?0:b.count));
       byte[] secret=Base64.decode(j.readerKey(),Base64.NO_WRAP);
       try{
         Cipher dc=Cipher.getInstance("AES/GCM/NoPadding");

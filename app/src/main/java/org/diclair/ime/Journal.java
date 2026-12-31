@@ -8,6 +8,7 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.security.keystore.*;
 import android.util.Base64;
+import android.util.AtomicFile;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -23,6 +24,9 @@ final class Journal extends SQLiteOpenHelper {
   static final String USB="usb", ALIAS="org.diclair.ime.journal.1";
   static final byte[] HEADER="MDLOG1".getBytes(StandardCharsets.US_ASCII);
   private static final byte[] LOCAL="MDPRIVATE1".getBytes(StandardCharsets.US_ASCII);
+  static final String METRICS="metrics";
+  static final String PLAIN="plainUsb";
+  private static final byte[] SUMMARY="MDSUMMARY1".getBytes(StandardCharsets.US_ASCII);
   private static Journal store;
   static synchronized Journal get(Context c){
     if(store==null)store=new Journal(c.getApplicationContext(),"apprentissage.db",ALIAS);
@@ -126,22 +130,34 @@ final class Journal extends SQLiteOpenHelper {
   long count(){return DatabaseUtils.queryNumEntries(getReadableDatabase(),"entries");}
   long pending(){return DatabaseUtils.queryNumEntries(getReadableDatabase(),"entries","n>?",new String[]{""+options.getLong("last",0)});}
   void erase()throws Exception{
-    disableContext(options.edit()).commit();
+    disableContext(options.edit()).remove(PLAIN).remove(METRICS).remove("metricsLast").commit();
+    summaryFile().delete();
     getWritableDatabase().delete("entries",null,null);
     options.edit().remove("last").remove("write_error").remove("sent").remove("export_error").commit();
     // The device-specific export key must remain available for independent copies.
   }
   static final int LIMIT=8*1024*1024;
   static class Batch {
-    byte[] file; long last; String name; int count;
+    byte[] file; long last; String name; int count; boolean clearText;
   }
   Batch pack(long after,int limit)throws Exception{
+    return pack(after,limit,null,false);
+  }
+  private boolean plainUsb(String dest){
+    return USB.equals(dest)&&USB.equals(options.getString("dest",USB))&&options.getBoolean(PLAIN,false);
+  }
+  private void checkPlain(String dest,boolean scheduled)throws IOException{
+    if(!plainUsb(dest)||(scheduled&&!options.getBoolean("daily",false))||
+        Thread.currentThread().isInterrupted())throw new IOException("Export lisible interrompu");
+  }
+  Batch pack(long after,int limit,JournalSummary summary,boolean clearText)throws Exception{
+    if(clearText)checkPlain(USB,false);
     ByteArrayOutputStream buf=new ByteArrayOutputStream();
-    Batch b=new Batch();
+    Batch b=new Batch();b.clearText=clearText;
     byte[] raw=exportKey();
     String src=options.getString("source",null);
-    if(src==null)throw new GeneralSecurityException();
     try(Cursor rs=getReadableDatabase().rawQuery("SELECT n,data FROM entries WHERE n>? ORDER BY n",new String[]{""+after})){
+      if(src==null||!src.matches("[a-f0-9]{12}"))throw new GeneralSecurityException();
       while(rs.moveToNext()){
         byte[] ciphertext=rs.getBlob(1);
         if(buf.size()+ciphertext.length+90>limit&&b.count>0)break;
@@ -149,20 +165,23 @@ final class Journal extends SQLiteOpenHelper {
         try{
           if(plain.length==0||plain[0]!='{')throw new GeneralSecurityException();
           b.last=rs.getLong(0);b.count++;
+          if(summary!=null)summary.accept(b.last,plain);
           buf.write(("{\"seq\":"+b.last+",\"source\":\""+src+"\",").getBytes(StandardCharsets.UTF_8));
           buf.write(plain,1,plain.length-1);buf.write('\n');
         }finally{Arrays.fill(plain,(byte)0);}
       }
       if(b.count==0)return null;
+      if(clearText)checkPlain(USB,false);
       byte[] content=buf.toByteArray();
-      try{
+      if(clearText)b.file=content;
+      else try{
         byte[] crypt=encrypt(new SecretKeySpec(raw,"AES"),content,HEADER);
         b.file=new byte[HEADER.length+crypt.length];
         System.arraycopy(HEADER,0,b.file,0,HEADER.length);
         System.arraycopy(crypt,0,b.file,HEADER.length,crypt.length);
       }finally{Arrays.fill(content,(byte)0);}
       b.name="MediDicte-"+src+"-"+new java.text.SimpleDateFormat("yyyyMMdd",Locale.ROOT).format(new Date())
-          +"-"+uid().substring(0,12)+".mdlog";
+          +"-"+uid().substring(0,12)+(clearText?".jsonl":".mdlog");
       return b;
     }finally{Arrays.fill(raw,(byte)0);}
   }
@@ -190,13 +209,17 @@ final class Journal extends SQLiteOpenHelper {
     send(uri,b.file,false);return b.count;
   }
   Uri publish(String dest,Batch b)throws Exception{
+    return publish(dest,b,false);
+  }
+  Uri publish(String dest,Batch b,boolean scheduled)throws Exception{
+    if(b.clearText)checkPlain(dest,scheduled);
     ContentResolver r=ctx.getContentResolver();boolean usb=USB.equals(dest);
     Uri uri;
     if(usb){
       ContentValues row=new ContentValues();
       row.put(MediaStore.MediaColumns.DISPLAY_NAME,b.name);
       row.put(MediaStore.MediaColumns.RELATIVE_PATH,"Documents/MediDicte");
-      row.put(MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream");
+      row.put(MediaStore.MediaColumns.MIME_TYPE,b.name.endsWith(".json")?"application/json":"application/octet-stream");
       row.put(MediaStore.MediaColumns.IS_PENDING,1);
       uri=r.insert(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),row);
     }else{
@@ -206,8 +229,10 @@ final class Journal extends SQLiteOpenHelper {
     }
     if(uri==null)throw new IOException();
     try{
+      if(b.clearText)checkPlain(dest,scheduled);
       send(uri,b.file,true);
       if(usb){
+        if(b.clearText)checkPlain(dest,scheduled);
         ContentValues ready=new ContentValues();ready.put(MediaStore.MediaColumns.IS_PENDING,0);
         if(r.update(uri,ready,null,null)!=1)throw new IOException();
       }
@@ -217,18 +242,83 @@ final class Journal extends SQLiteOpenHelper {
     }
     return uri;
   }
+  private AtomicFile summaryFile(){
+    return new AtomicFile(new File(ctx.getNoBackupFilesDir(),alias+".summary"));
+  }
+  private boolean metricsAllowed(String dest,boolean scheduled){
+    return USB.equals(dest)&&USB.equals(options.getString("dest",USB))&&options.getBoolean(METRICS,false)
+        &&(!scheduled||options.getBoolean("daily",false))&&!Thread.currentThread().isInterrupted();
+  }
+  private void saveSummary(JournalSummary summary){
+    // Replaceable encrypted index, never a second copy of gestures or words.
+    AtomicFile file=summaryFile();
+    FileOutputStream out=null;byte[] plain=null;
+    try{
+      plain=summary.checkpoint();
+      byte[] sealed=encrypt(key(),plain,SUMMARY);
+      out=file.startWrite();out.write(sealed);file.finishWrite(out);
+    }catch(Exception e){if(out!=null)file.failWrite(out);}
+    finally{if(plain!=null)Arrays.fill(plain,(byte)0);}
+  }
+  JournalSummary loadSummary(long after,boolean scheduled)throws Exception{
+    AtomicFile file=summaryFile();
+    JournalSummary s=new JournalSummary();
+    if(file.getBaseFile().isFile()){
+      try{
+        byte[] plain=open(file.readFully(),SUMMARY);
+        try{s=JournalSummary.restore(plain);}finally{Arrays.fill(plain,(byte)0);}
+      }catch(Exception e){file.delete();}
+    }
+    // Migrate old exports only once. New rows are counted during pack() with no extra decrypt.
+    if(s.lastSeq<after){
+      try(Cursor rs=getReadableDatabase().rawQuery(
+          "SELECT n,data FROM entries WHERE n>? AND n<=? ORDER BY n",new String[]{""+s.lastSeq,""+after})){
+        while(rs.moveToNext()){
+          if(!metricsAllowed(USB,scheduled))return null;
+          byte[] plain=open(rs.getBlob(1),LOCAL);
+          try{s.accept(rs.getLong(0),plain);}finally{Arrays.fill(plain,(byte)0);}
+        }
+      }
+    }
+    return s;
+  }
+  Uri publishSummary(String dest,JournalSummary summary,boolean scheduled)throws Exception{
+    if(summary==null||!metricsAllowed(dest,scheduled)||summary.events==0||
+       summary.lastSeq!=options.getLong("last",0)||summary.lastSeq<=options.getLong("metricsLast",0))return null;
+    String src=options.getString("source","");
+    if(!src.matches("[a-f0-9]{12}"))throw new IOException();
+    Batch b=new Batch();
+    b.name="MediDicte-Bilan-"+src+"-"+new java.text.SimpleDateFormat("yyyyMMdd",Locale.ROOT)
+        .format(new Date())+"-"+summary.lastSeq+".json";
+    b.file=summary.totals().toString().getBytes(StandardCharsets.UTF_8);
+    if(!metricsAllowed(dest,scheduled))return null;
+    Uri uri=publish(USB,b);
+    saveSummary(summary);
+    if(!options.edit().putLong("metricsLast",summary.lastSeq).remove("export_error").commit())throw new IOException();
+    return uri;
+  }
   int export(String dest,boolean all,boolean scheduled)throws Exception{
+    boolean clearText=plainUsb(dest);
     long cursor=all?0:options.getLong("last",0);int num=0;
+    JournalSummary summary=metricsAllowed(dest,scheduled)&&
+      (cursor>options.getLong("metricsLast",0)||all||pending()>0)?loadSummary(cursor,scheduled):null;
     while(true){
       if(scheduled && (!options.getBoolean("daily",false)||!dest.equals(options.getString("dest",USB))||
         Thread.currentThread().isInterrupted()))break;
-      Batch b=pack(cursor,LIMIT);if(b==null)break;
-      publish(dest,b);cursor=b.last;num+=b.count;
+      if(clearText!=plainUsb(dest))break;
+      Batch b=pack(cursor,LIMIT,summary,clearText);if(b==null)break;
+      try{
+        if(clearText!=plainUsb(dest))break;
+        publish(dest,b,scheduled);
+      }finally{if(clearText)Arrays.fill(b.file,(byte)0);}
+      if(clearText!=plainUsb(dest))break;
+      cursor=b.last;num+=b.count;
       if(dest.equals(options.getString("dest",USB))){
         if(!options.edit().putLong("last",Math.max(cursor,options.getLong("last",0)))
           .putLong("sent",System.currentTimeMillis()).remove("export_error").commit())throw new IOException();
       }
     }
+    publishSummary(dest,summary,scheduled);
     return num;
   }
 }

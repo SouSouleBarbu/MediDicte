@@ -18,7 +18,8 @@ public final class JournalActivity extends Activity {
   private SharedPreferences prefs;
   private LinearLayout root;
   private TextView status,destination;
-  private Switch enabled,voice,context,daily;
+  private Switch enabled,voice,context,daily,learn,metrics,plain;
+  private TextView learned;
   private boolean refreshing;
   private AlertDialog secret;
   private final Handler ui=new Handler(Looper.getMainLooper());
@@ -45,15 +46,29 @@ public final class JournalActivity extends Activity {
     context=toggle(card,"Contexte du glissement",Journal.CONTEXT);
     note(card,"Jusqu’à deux mots avant le geste et un indice de contexte médical. Si la mémoire de dictée est active, les mots candidats déjà dictés sont aussi enregistrés. Cette option est indépendante du suivi des corrections vocales.");
     status=label(this,"",14,JADE,true);space(card,12);card.addView(status);
-    LinearLayout transfer=card("Sauvegardes chiffrées");
-    note(transfer,"La clé est propre à ce téléphone. Garde-la séparément sur ton PC avant de désinstaller l’application. Toute personne ayant la clé et les fichiers pourra les lire.");
+    LinearLayout personal=card("Apprentissage sur ce téléphone");
+    learn=toggle(personal,"Apprentissage personnalisé",PersonalMemory.ENABLED);
+    note(personal,"Choisir une autre proposition après un glissement apprend au clavier à mieux classer les mots pour des gestes proches. Le journal doit être actif. Les dictées et les noms détectés sont exclus. Aucune phrase n’est stockée dans les préférences apprises.");
+    learned=label(this,"",14,JADE,true);space(personal,12);personal.addView(learned);
+    action(personal,"Réinitialiser les préférences apprises",v->new AlertDialog.Builder(this)
+        .setTitle("Oublier les choix appris ?")
+        .setMessage("Les mots du dictionnaire personnel, le journal et les fichiers exportés seront conservés.")
+        .setNegativeButton("Annuler",null).setPositiveButton("Réinitialiser",(d,i)->{
+          PersonalMemory.reset(prefs);refresh();
+        }).show(),false);
+    LinearLayout transfer=card("Sauvegardes");
+    note(transfer,"La clé sert aux archives chiffrées. Garde-la à part avant de désinstaller l’application. Le fichier ponctuel et le dossier Android restent chiffrés.");
     action(transfer,"Afficher ma clé de lecture",v->authenticate(),false);
     destination=label(this,"",14,INK,true);space(transfer,16);transfer.addView(destination);
     action(transfer,"Documents / MediDicte · USB",v->select(Journal.USB),false);
     action(transfer,"Choisir un dossier Android",v->chooseTree(),false);
     note(transfer,"Un dossier synchronisé peut envoyer les fichiers en ligne. Si Drive ne propose pas de dossier, utilise la copie USB sur PC ou l’export ponctuel.");
+    plain=toggle(transfer,"Journal USB en clair",Journal.PLAIN);
+    note(transfer,"Les fichiers JSONL sont lisibles sans clé dans Documents/MediDicte. Le PC peut les copier sur Drive. Changer de format relance une sauvegarde complète et arrête la planification.");
     daily=toggle(transfer,"Nouveaux éléments chaque jour","daily");
     note(transfer,"Android choisit l’heure. Les échecs restent en attente. Le journal du téléphone est conservé après export.");
+    metrics=toggle(transfer,"Bilan statistique séparé",Journal.METRICS);
+    note(transfer,"Avec le dossier USB, ajoute un fichier de compteurs lisible sans clé. Aucun mot, tracé ou extrait de phrase. Le bilan ne mesure pas directement la précision.");
     action(transfer,"Exporter les nouveautés",v->export(false),true);
     action(transfer,"Tout exporter dans ce dossier",v->export(true),false);
     action(transfer,"Enregistrer un fichier ailleurs…",v->chooseFile(),false);
@@ -78,9 +93,12 @@ public final class JournalActivity extends Activity {
       if(on){
         refreshing=true;b.setChecked(false);refreshing=false;
         String note=key.equals("on")?"Une mention sur la barre d’espace indiquera que le journal est actif. Les mots glissés et leurs corrections restent sensibles, même chiffrés. Évite de saisir des informations identifiantes.":
+          key.equals(Journal.PLAIN)?"Chaque export USB rendra les gestes, les mots et les corrections lisibles sans clé. Le contexte activé peut contenir des informations personnelles ou de santé. Les fichiers déjà synchronisés ne seront pas supprimés si tu désactives cette option.":
+          key.equals(PersonalMemory.ENABLED)?"Les 512 derniers choix utiles sont conservés chiffrés sur ce téléphone avec une forme simplifiée du geste et la catégorie du contexte. Désactiver met en pause. Réinitialiser efface ces préférences sans toucher au journal.":
+          key.equals(Journal.METRICS)?"À chaque export USB, le bilan non chiffré indique uniquement des nombres de gestes, de corrections et de résultats. Toute personne ayant accès au dossier pourra les lire.":
           key.equals("voice")?"Les corrections de mots dictés observées dans ce champ seront ajoutées au journal. Elles peuvent contenir des noms propres ou des données de santé.":
-          key.equals(Journal.CONTEXT)?"Le journal chiffré et ses exports pourront contenir jusqu’à deux mots précédents, le domaine détecté et les candidats retrouvés dans la dernière dictée. Ces mots peuvent révéler une identité ou des données de santé. Aucun audio n’est conservé. Désactiver cette option ne retire pas les entrées existantes.":
-          "Les nouveaux enregistrements seront exportés chaque jour vers le dossier affiché. S’il est synchronisé, les fichiers chiffrés pourront quitter le téléphone. Conserve ta clé à part.";
+          key.equals(Journal.CONTEXT)?"Le journal et ses exports pourront contenir jusqu’à deux mots précédents, le domaine détecté et les candidats retrouvés dans la dernière dictée. Ces mots peuvent révéler une identité ou des données de santé. Aucun audio n’est conservé. Désactiver cette option ne retire pas les entrées existantes.":
+          "Les nouveaux enregistrements seront exportés chaque jour vers le dossier affiché. S’il est synchronisé, les fichiers pourront quitter le téléphone. En mode USB en clair, ils seront lisibles sans clé.";
         new AlertDialog.Builder(this).setTitle(title).setMessage(note).setNegativeButton("Annuler",null)
            .setPositiveButton("Activer",(d,x)->apply(key,true)).show();
       }else apply(key,false);
@@ -88,9 +106,25 @@ public final class JournalActivity extends Activity {
   }
   private void apply(String key,boolean on){
     if(key.equals(Journal.CONTEXT)&&on&&!prefs.getBoolean("on",false)){refresh();return;}
+    if(key.equals(PersonalMemory.ENABLED)){
+      if(!on||prefs.getBoolean("on",false))PersonalMemory.setting(prefs,on);
+      refresh();return;
+    }
+    if(key.equals(Journal.PLAIN)){
+      if(!on||Journal.USB.equals(dest())){
+        JournalJob.configure(this,false);
+        prefs.edit().putBoolean("daily",false).putBoolean(Journal.PLAIN,on)
+            .remove("last").remove("metricsLast").remove("sent").remove("export_error").apply();
+      }
+      refresh();return;
+    }
+    if(key.equals(Journal.METRICS)&&on&&!Journal.USB.equals(dest())){refresh();return;}
     if(key.equals("daily")&&!JournalJob.configure(this,on)){toast("Planification impossible");refresh();return;}
     SharedPreferences.Editor e=prefs.edit().putBoolean(key,on);
-    if(key.equals("on")&&!on)e.putBoolean("voice",false);
+    if(key.equals("on")&&!on){
+      PersonalMemory.setting(prefs,false);
+      e.putBoolean("voice",false);
+    }
     if(!on&&(key.equals("on")||key.equals(Journal.CONTEXT)))data.disableContext(e);
     e.apply();refresh();
   }
@@ -100,7 +134,7 @@ public final class JournalActivity extends Activity {
     String previous=dest();
     if(!previous.equals(d)){
       JournalJob.configure(this,false);
-      prefs.edit().putString("dest",d).putBoolean("daily",false).putLong("last",0)
+      prefs.edit().remove(Journal.METRICS).remove("metricsLast").remove(Journal.PLAIN).putString("dest",d).putBoolean("daily",false).putLong("last",0)
          .remove("export_error").remove("sent").apply();
       if(!previous.equals(Journal.USB))try{getContentResolver().releasePersistableUriPermission(Uri.parse(previous),GRANTS);}catch(Exception ignored){}
       toast("Dossier modifié. Export quotidien à réactiver.");
@@ -111,6 +145,11 @@ public final class JournalActivity extends Activity {
     refreshing=true;enabled.setChecked(prefs.getBoolean("on",false));
     voice.setChecked(prefs.getBoolean("voice",false));voice.setEnabled(enabled.isChecked());
     context.setChecked(data.contextEnabled());context.setEnabled(enabled.isChecked());
+    learn.setEnabled(enabled.isChecked());learn.setChecked(PersonalMemory.enabled(prefs));
+    learned.setText(prefs.getBoolean(PersonalMemory.ERROR,false)?"Apprentissage indisponible. Clavier de base actif.":
+        prefs.getInt(PersonalMemory.COUNT,0)+" choix en mémoire sur 512");
+    plain.setEnabled(Journal.USB.equals(dest()));plain.setChecked(plain.isEnabled()&&prefs.getBoolean(Journal.PLAIN,false));
+    metrics.setEnabled(Journal.USB.equals(dest()));metrics.setChecked(metrics.isEnabled()&&prefs.getBoolean(Journal.METRICS,false));
     daily.setChecked(prefs.getBoolean("daily",false));refreshing=false;
     String d=dest();
     destination.setText(d.equals(Journal.USB)?"Sur le téléphone · Documents/MediDicte":
@@ -126,7 +165,7 @@ public final class JournalActivity extends Activity {
     });
   }
   private void export(boolean all){
-    String d=dest();toast("Préparation des fichiers chiffrés…");
+    String d=dest();toast("Préparation des fichiers…");
     Journal.IO.execute(()->{
       try{int n=data.export(d,all,false);ui.post(()->{toast(n==0?"Aucun nouvel élément":n+" événements exportés");refresh();});}
       catch(Exception e){prefs.edit().putBoolean("export_error",true).apply();ui.post(()->{toast("Export impossible. Journal local conservé.");refresh();});}
@@ -195,9 +234,11 @@ public final class JournalActivity extends Activity {
   }
   private void erase(){
     new AlertDialog.Builder(this).setTitle("Effacer tous les événements locaux ?")
-       .setMessage("La collecte et les exports quotidiens seront arrêtés. Les copies exportées et leur clé resteront disponibles.")
+       .setMessage("Les préférences apprises seront effacées. La collecte et les exports quotidiens seront arrêtés. Les copies exportées et leur clé resteront disponibles.")
        .setNegativeButton("Annuler",null).setPositiveButton("Effacer",(d,i)->{
-          data.disableContext(prefs.edit()).putBoolean("on",false).putBoolean("voice",false).putBoolean("daily",false)
+          PersonalMemory.setting(prefs,false);
+          PersonalMemory.reset(prefs);
+          data.disableContext(prefs.edit()).remove(Journal.METRICS).remove(Journal.PLAIN).putBoolean("on",false).putBoolean("voice",false).putBoolean("daily",false)
             .putInt("generation",prefs.getInt("generation",0)+1).apply();
           JournalJob.configure(this,false);
           Journal.IO.execute(()->{try{data.erase();ui.post(this::refresh);}catch(Exception e){ui.post(()->toast("Effacement impossible"));}});
