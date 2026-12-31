@@ -79,6 +79,7 @@ public final class LocalCheck extends Instrumentation {
       EditHistoryCheck.run(this,out);
       TypingExtrasCheck.run(this,out);
       FrenchSpacingCheck.run(this,out);
+      NextWordCheck.run(this,out);
       ContactNamesCheck.run(this,out);
       FieldModesCheck.run(this,out);
       ReplayCheck.run(this,out);
@@ -86,6 +87,7 @@ public final class LocalCheck extends Instrumentation {
       JournalCheck.run(this,out);
       JournalSummaryCheck.run(this,out);
       PersonalCheck.run(this,out);
+      NextPreferencesCheck.run(this,out);
       boolean enabled = false;
       for (InputMethodInfo i :
           c.getSystemService(InputMethodManager.class).getEnabledInputMethodList())

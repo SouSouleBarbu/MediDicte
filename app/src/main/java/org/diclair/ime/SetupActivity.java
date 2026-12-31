@@ -82,6 +82,10 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"Au début des phrases, en frappe et en glissement. La dictée et les textes collés restent inchangés.",13,MUTED,false));
     option(controls,"Espacement français","frenchSpacing",true);
     controls.addView(label(this,"Espaces insécables avant les signes doubles et dans les guillemets. La virgule et le point restent accolés au mot. Les champs spécialisés gardent leur saisie directe.",13,MUTED,false));
+    option(controls,"Prédiction du mot suivant","nextWords",true);
+    controls.addView(label(this,"Après une espace ou le choix d’un mot, touche une suite proposée pour l’insérer. Les choix tiennent compte des mots précédents.",13,MUTED,false));
+    option(controls,"Accents automatiques","autoAccents",true);
+    controls.addView(label(this,"Par exemple « je suis à » et « il a ». Continue à taper pour écrire « avec ». Retour arrière juste après l’accent restitue la lettre d’origine.",13,MUTED,false));
     option(controls,"Suggestions à la frappe","typedSuggestions",true);
     controls.addView(label(this,"Les mots sont proposés au-dessus du clavier. Touche une proposition pour la choisir.",13,MUTED,false));
     space(controls,8);
@@ -116,7 +120,7 @@ public final class SetupActivity extends Activity {
       ctx.addView(label(this,"Contexte du glissement",18,INK,true));
       ctx.addView(label(this,"Ces aides réordonnent les suggestions sur le téléphone. Un point signale aussi un changement de premier choix.",13,MUTED,false));
       String[] aids={"Mots précédents","Contexte médical","Dernière dictée"};
-      String[] help={"Fréquence des suites de deux ou trois mots.","Repère les indices cliniques et les prescriptions dans la phrase.","Favorise les mots déjà dictés dans ce champ pendant cinq minutes au maximum."};
+      String[] help={"Suites de deux ou trois mots. Nécessaire aux prédictions et aux accents automatiques.","Repère les indices cliniques et les prescriptions dans la phrase.","Favorise les mots déjà dictés dans ce champ pendant cinq minutes au maximum."};
       for(int i=0;i<aids.length;i++){
         option(ctx,aids[i],SwipeContext.KEYS[i],SwipeContext.enabled(i));
         ctx.addView(label(this,help[i],13,MUTED,false));

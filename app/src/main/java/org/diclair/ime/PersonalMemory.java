@@ -24,11 +24,11 @@ final class PersonalMemory {
   static int epoch(SharedPreferences p){return p.getInt(EPOCH,0);}
   static synchronized void setting(SharedPreferences p,boolean on){
     p.edit().putBoolean(ENABLED,on).putInt(EPOCH,epoch(p)+1).apply();
-    loaded=-1;model=null;
+    loaded=-1;model=null;NextPreferences.forgetCache();
     if(on)prepare(p);
   }
   static synchronized void reset(SharedPreferences p){
-    p.edit().remove(DATA).remove(ERROR).remove(COUNT).putInt(EPOCH,epoch(p)+1).apply();
+    NextPreferences.clear(p.edit()).remove(DATA).remove(ERROR).remove(COUNT).putInt(EPOCH,epoch(p)+1).apply();
     loaded=-1;model=null;
     IO.execute(()->{
       try{
@@ -48,19 +48,28 @@ final class PersonalMemory {
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
     return g.generateKey();
   }
-  static PersonalRanker read(SharedPreferences p)throws Exception{
-    String data=p.getString(DATA,null);
-    if(data==null)return new PersonalRanker();
+  // Both independent payloads use the device key, each with its own authenticated type.
+  static String seal(byte[] bytes,byte[] aad)throws Exception{
+    try{return Base64.encodeToString(Journal.encrypt(secret(true),bytes,aad),Base64.NO_WRAP);}
+    finally{Arrays.fill(bytes,(byte)0);}
+  }
+  static byte[] unseal(String data,byte[] aad)throws Exception{
     byte[] blob=Base64.decode(data,Base64.NO_WRAP);
     if(blob.length<32||blob.length>350000)throw new GeneralSecurityException();
     Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.DECRYPT_MODE,secret(false),new GCMParameterSpec(128,blob,0,12));
-    cipher.updateAAD(AAD);
-    byte[] bytes=cipher.doFinal(blob,12,blob.length-12);
+    cipher.updateAAD(aad);
+    return cipher.doFinal(blob,12,blob.length-12);
+  }
+  static PersonalRanker read(SharedPreferences p)throws Exception{
+    String data=p.getString(DATA,null);
+    if(data==null)return new PersonalRanker();
+    byte[] bytes=unseal(data,AAD);
     try{return PersonalRanker.decode(bytes);}finally{Arrays.fill(bytes,(byte)0);}
   }
   private static boolean valid(SharedPreferences p,int version){return enabled(p)&&epoch(p)==version;}
   static void prepare(SharedPreferences p){
+    NextPreferences.prepare(p);
     int version=epoch(p);
     if(!enabled(p)||loaded==version)return;
     IO.execute(()->{
@@ -91,9 +100,7 @@ final class PersonalMemory {
         try{
           PersonalRanker next=read(p);
           if(!next.add(path,words,chosen,domain))return;
-          byte[] bytes=next.encode();String text;
-          try{text=Base64.encodeToString(Journal.encrypt(secret(true),bytes,AAD),Base64.NO_WRAP);}
-          finally{Arrays.fill(bytes,(byte)0);}
+          String text=seal(next.encode(),AAD);
           synchronized(PersonalMemory.class){
             if(!valid(p,version))return;
             if(!p.edit().putString(DATA,text).putInt(COUNT,next.size()).remove(ERROR).commit())

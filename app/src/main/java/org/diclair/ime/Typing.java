@@ -172,6 +172,8 @@ final class Typing implements Azerty.Host {
   }
   void clear(){
     Models.MAIN.removeCallbacks(suggestLater);
+    Models.MAIN.removeCallbacks(predictLater);
+    predicting=false;nextContext="";nextOwner=null;accent=null;
     learning=null;learnable=null;
     choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
@@ -179,7 +181,8 @@ final class Typing implements Azerty.Host {
   void moved(int start,int end){
     if(writing||board.layout.literal())return;
     if(start!=end||(expected!=-1&&start!=expected)){resetWord();clear();}
-    else if(!typed.isEmpty()&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
+    else if((predicting||!typed.isEmpty())&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
+    else if(accent!=null&&!accent.left.equals(beforeOrEmpty()))accent=null;
     refreshCase();
   }
   private boolean frenchSpacing(){
@@ -338,7 +341,7 @@ final class Typing implements Azerty.Host {
     String newLeft=prefix+value,newRight=suffix;
     if(value.equals(applied)){
       if(tracking())changes.confirm(lastId);clear();
-      rememberGap(ic,newLeft,newRight);return true;
+      afterChoice(ic,newLeft,newRight);return true;
     }
     String prior=applied;
     PersonalMemory.Sample example=learning;
@@ -360,50 +363,199 @@ final class Typing implements Azerty.Host {
           Models.MAIN.postDelayed(learnLater,1500);
         }
       }
-      if(!value.isEmpty())rememberGap(ic,newLeft,newRight);
+      if(!value.isEmpty())afterChoice(ic,newLeft,newRight);
       return true;
     }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();}
   }
-  private void commit(InputConnection ic,String text){
+  // Next-word choices append, whereas completions and swipe alternatives replace a word.
+  private final Runnable predictLater=this::computeNext;
+  private boolean predicting;
+  private InputConnection nextOwner;
+  private String nextContext="";
+  private int nextEpoch;
+  private Accent accent;
+  private static final class Accent {
+    final InputConnection owner;
+    final String left,right,plain,shown;
+    Accent(InputConnection ic,String before,String after,String raw,String corrected){
+      owner=ic;left=before;right=after;plain=raw;shown=corrected;
+    }
+    boolean matches(InputConnection ic,String prefix,String suffix){
+      return ic==owner&&left.equals(prefix)&&right.equals(suffix)&&left.endsWith(shown);
+    }
+  }
+  private boolean contextual(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    return field!=null&&!board.layout.literal()&&!literal(field)&&SentenceCase.eligible(field.inputType)
+        &&(field.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0
+        &&(localDemo(field)||(field.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)==0)
+        &&board.prefs.getBoolean("ctxPhrase",true)&&service.deviceReady();
+  }
+  private boolean nextOn(){return board.prefs.getBoolean("nextWords",true)&&contextual();}
+  private boolean preferChoices(String context){
+    if(context.isEmpty()||!canLearn()||!store.contextEnabled())return false;
+    for(String w:context.split(" "))if(confidential(w))return false;
+    return true;
+  }
+  private static boolean filledRight(String s){
+    return !s.isEmpty()&&(Character.isLetterOrDigit(s.codePointAt(0))||"@_".indexOf(s.charAt(0))>=0);
+  }
+  private void requestNext(){
+    if(!nextOn())return;
+    Models.MAIN.removeCallbacks(predictLater);
+    Models.MAIN.postDelayed(predictLater,25);
+  }
+  private void afterChoice(InputConnection ic,String left,String right){
+    rememberGap(ic,left,right);
+    requestNext();
+  }
+  private void computeNext(){
+    InputConnection ic=service.typingConnection();
+    if(ic==null||!nextOn()||board.getVisibility()!=View.VISIBLE||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
+    String left=before(ic),right=after(ic);
+    if(filledRight(right)||left.isEmpty())return;
+    String context=NextWords.context(left);
+    if(context.isEmpty())return;
+    long now=ticket;
+    int epoch=NextPreferences.epoch(store.options);
+    boolean personal=preferChoices(context);
+    Context app=service.getApplicationContext();
+    PersonalWords.WORKER.execute(()->{
+      String[] words;
+      try{
+        Predictions.prepare(app);
+        List<String> favorites=personal?NextPreferences.favorites(store.options,context):Collections.emptyList();
+        words=Predictions.model().predict(left,"",favorites);
+      }catch(RuntimeException ignored){return;}
+      if(words.length==0)return;
+      Models.MAIN.post(()->{
+        if(now!=ticket||ic!=service.typingConnection()||!nextOn()||board.getVisibility()!=View.VISIBLE||
+           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))||
+           personal&&epoch!=NextPreferences.epoch(store.options))return;
+        predicting=true;nextOwner=ic;nextContext=personal?context:"";nextEpoch=epoch;
+        typedLeft=left;typedRight=right;
+        board.setPredictions(words);
+      });
+    });
+  }
+  private boolean chooseNext(InputConnection ic,String word){
+    if(!predicting||!nextOn()||nextOwner!=ic||word.isEmpty()||!TextUtils.isEmpty(ic.getSelectedText(0))||
+       !typedLeft.equals(before(ic))||!typedRight.equals(after(ic)))return false;
+    String left=typedLeft,right=typedRight,context=nextContext;
+    int epoch=nextEpoch;
+    String value=FrenchSpacing.glidePrefix(left,frenchSpacing())+word;
+    int at=service.cursor();
+    EditHistory.Mark mark=edits.before(ic,at,at);
+    if(mark!=null){
+      if(mark.start()!=mark.end()||!left.equals(mark.preceding(140)))return false;
+      at=mark.start();
+    }
+    clear();resetWord();writing=true;
+    boolean ok;
+    try{ok=ic.commitText(value,1);}finally{writing=false;}
+    if(!ok||ic!=service.typingConnection())return false;
+    edits.record(ic,mark);
+    String newLeft=left+value;
+    if(!before(ic).equals(newLeft.substring(Math.max(0,newLeft.length()-140)))||!after(ic).equals(right)){
+      changes.invalidate();return true;
+    }
+    if(tracking()){
+      changes.edit(at,at,value,"prediction");changes.checkpoint();queue();
+    }
+    if(preferChoices(context)&&!confidential(word)&&epoch==NextPreferences.epoch(store.options)){
+      acceptChoice();
+      learnLater=()->{learnLater=null;NextPreferences.choose(store.options,epoch,context,word);};
+      Models.MAIN.postDelayed(learnLater,1500);
+    }
+    board.consumeCase();refreshCase();afterChoice(ic,newLeft,right);
+    return true;
+  }
+  private void commit(InputConnection ic,String text){commit(ic,text,null);}
+  private void commit(InputConnection ic,String text,Accent prior){
     if(!text.isEmpty()&&" \n.,;:!?…)»\"/·#%+&(".contains(text))finishName(ic);
     int a=service.rangeFrom(),b=service.rangeTo();
     EditHistory.Mark mark=edits.before(ic,a,b);
     if(mark!=null){a=mark.start();b=mark.end();}
-    boolean committed;
-    if(!text.isEmpty()&&a>=0&&a==b&&text.codePointCount(0,text.length())==1&&frenchSpacing()){
-      String left=mark!=null?mark.preceding(FrenchSpacing.WINDOW):
-          TextUtils.isEmpty(ic.getSelectedText(0))?before(ic):"";
+    boolean single=a>=0&&a==b&&!text.isEmpty();
+    String left=!single?"":mark!=null?mark.preceding(FrenchSpacing.WINDOW):
+        TextUtils.isEmpty(ic.getSelectedText(0))?before(ic):"";
+    int remove=0;
+    if(single&&text.codePointCount(0,text.length())==1&&frenchSpacing()){
       FrenchSpacing.Change change=FrenchSpacing.plan(left,text);
-      if(change.remove>0){
-        String original=left.substring(left.length()-change.remove);
-        // Keep removal and insertion in one undo step. Only delete verified horizontal spaces.
-        if(ic!=service.typingConnection())return;
-        if(!TextUtils.isEmpty(ic.getSelectedText(0))||!before(ic).equals(left))return;
-        writing=true;ic.beginBatchEdit();
-        try{
-          if(ic.deleteSurroundingText(change.remove,0)){
-            text=change.insert;
-            committed=ic.commitText(text,1);
-            if(!committed){ic.commitText(original,1);changes.invalidate();}
-            else a-=change.remove;
-          }else committed=ic.commitText(text,1);
-        }finally{ic.endBatchEdit();writing=false;}
-      }else{
-        text=change.insert;
-        committed=ic.commitText(text,1);
-      }
-    }else committed=ic.commitText(text,1);
-    if(committed){
-      edits.record(ic,mark);
-      updateTail(text);
-      if(!text.isEmpty()&&Character.isLetter(text.codePointBefore(text.length())))scheduleSuggestions();
-      board.consumeCase();
-      if(text.isEmpty()||!Character.isLetterOrDigit(text.charAt(text.length()-1)))refreshCase();
-      if(!tracking())return;
-      changes.edit(a,b,text,"manual");
-      if(!CorrectionBook.piece(text))changes.checkpoint();
-      queue();
+      remove=change.remove;text=change.insert;
     }
+    String raw=null,corrected=null,right=null;
+    boolean revert=false;
+    if(single&&remove==0&&board.prefs.getBoolean("autoAccents",true)&&contextual()){
+      String key=FrenchSpacing.bare(text);
+      boolean separated=FrenchSpacing.padded(text);
+      boolean letter=key.length()==1&&Character.isLetter(key.charAt(0));
+      if(prior!=null&&!separated&&(letter||Character.isDigit(text.charAt(0))||"@_".contains(text))){
+        // Only undo an accent inserted by this input session, at the exact same cursor.
+        if(prior.matches(ic,left,after(ic))){
+          remove=prior.shown.length();
+          text=prior.plain+text;
+          revert=true;
+        }
+      }
+      if(!revert&&letter&&!manualCase&&!board.casing.manual()&&Character.isLowerCase(key.charAt(0))){
+        String tail=separated?"":typedTail;
+        String candidate=tail+key;
+        if(left.endsWith(tail)&&AutoAccents.possible(candidate)&&TextUtils.isEmpty(ic.getSelectedText(0))){
+          String context=separated?left+text.substring(0,1):left.substring(0,left.length()-tail.length());
+          String proposal=AutoAccents.correct(context,candidate,Predictions.model());
+          if(!proposal.equals(candidate)&&proposal.length()==candidate.length()&&!filledRight(right=after(ic))){
+            raw=candidate;corrected=proposal;
+            text=(separated?text.substring(0,1):"")+proposal;
+            remove=tail.length();
+          }
+        }
+      }
+    }
+    if(!writeKey(ic,left,remove,text))return;
+    edits.record(ic,mark);
+    if(remove>0){
+      a-=remove;
+      if(revert||corrected!=null)resetWord();
+    }
+    updateTail(text);
+    if(corrected!=null){
+      String now=left.substring(0,left.length()-remove)+text;
+      accent=new Accent(ic,now.substring(Math.max(0,now.length()-140)),right,raw,corrected);
+    }
+    if(!text.isEmpty()&&Character.isLetter(text.codePointBefore(text.length())))scheduleSuggestions();
+    else if(text.equals(" "))requestNext();
+    board.consumeCase();
+    if(text.isEmpty()||!Character.isLetterOrDigit(text.charAt(text.length()-1)))refreshCase();
+    if(!tracking())return;
+    changes.edit(a,b,text,"manual");
+    if(!CorrectionBook.piece(text))changes.checkpoint();
+    queue();
+  }
+  private boolean writeKey(InputConnection ic,String left,int remove,String text){
+    if(ic!=service.typingConnection())return false;
+    if(remove==0)return ic.commitText(text,1);
+    if(remove>left.length()||!TextUtils.isEmpty(ic.getSelectedText(0))||!before(ic).equals(left))return false;
+    String original=left.substring(left.length()-remove);
+    writing=true;ic.beginBatchEdit();
+    try{
+      if(!ic.deleteSurroundingText(remove,0))return false;
+      if(ic.commitText(text,1))return true;
+      ic.commitText(original,1);changes.invalidate();return false;
+    }finally{ic.endBatchEdit();writing=false;}
+  }
+  private boolean unaccent(InputConnection ic,Accent prior){
+    if(prior==null||!contextual()||!TextUtils.isEmpty(ic.getSelectedText(0)))return false;
+    int pos=service.cursor();
+    EditHistory.Mark mark=edits.before(ic,pos,pos);
+    if(mark!=null){if(mark.start()!=mark.end())return false;pos=mark.start();}
+    String left=before(ic);
+    if(!prior.matches(ic,left,after(ic)))return false;
+    if(!writeKey(ic,left,prior.shown.length(),prior.plain))return false;
+    edits.record(ic,mark);
+    resetWord();typedTail=prior.plain;
+    if(tracking()){changes.edit(pos-prior.shown.length(),pos,prior.plain,"manual");queue();}
+    refreshCase();scheduleSuggestions();return true;
   }
   boolean paste(InputConnection ic,String text){
     if(ic==null||board.layout.literal()||ic!=service.typingConnection())return false;
@@ -471,12 +623,22 @@ final class Typing implements Azerty.Host {
     boolean contacts=names&&ContactNames.enabled(service);
     long revision=ContactNames.revision();
     String context=privateField||!board.prefs.getBoolean("ctxPhrase",true)?"":left.substring(0,left.length()-word.length());
+    boolean withNext=nextOn()&&!context.isEmpty();
+    String key=withNext?NextWords.context(context):"";
+    boolean personal=withNext&&preferChoices(key);
     Context app=service.getApplicationContext();
     long now=ticket;
     PersonalWords.WORKER.execute(()->{
       String[] base,choices;
       try{
-        base=TypeSuggestions.suggest(app,context,word,privateField?Collections.emptyList():PersonalWords.words(app));
+        List<String> dictionary=privateField?Collections.emptyList():PersonalWords.words(app);
+        base=TypeSuggestions.suggest(app,context,word,dictionary);
+        if(withNext&&!key.isEmpty()){
+          Predictions.prepare(app);
+          List<String> favorites=personal?NextPreferences.favorites(store.options,key):Collections.emptyList();
+          String[] likely=Predictions.model().predict(context,word,favorites);
+          base=Predictions.merge(base,likely,word,dictionary);
+        }
         choices=names?NameSuggestions.merge(base,context,word,ContactNames.current(app),ContactNames.given(app)):base;
       }catch(RuntimeException ignored){return;}
       if(choices==null||choices.length==0)return;
@@ -493,7 +655,10 @@ final class Typing implements Azerty.Host {
     if(typed.isEmpty()||!TextUtils.isEmpty(ic.getSelectedText(0))||
        !typedLeft.equals(before(ic))||!typedRight.equals(after(ic)))return false;
     resetWord();String prior=typed;
-    if(word.equals(prior)){clear();return true;}
+    if(word.equals(prior)){
+      String current=typedLeft,right=typedRight;
+      clear();afterChoice(ic,current,right);return true;
+    }
     int position=service.cursor();
     EditHistory.Mark mark=edits.before(ic,position,position);
     clear();writing=true;ic.beginBatchEdit();
@@ -504,6 +669,7 @@ final class Typing implements Azerty.Host {
       else if(tracking()){
         changes.edit(position-prior.length(),position,word,"suggestion");changes.checkpoint();queue();
       }
+      afterChoice(ic,before(ic),after(ic));
       return true;
     }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();}
   }
@@ -581,7 +747,7 @@ final class Typing implements Azerty.Host {
       int k=value.charAt(6)-'0';
       if(k<board.suggestions.length){
         String chosen=board.suggestions[k];
-        if(!(typed.isEmpty()?replace(ic,chosen):chooseTyped(ic,chosen))){clear();board.notice("Curseur déplacé");}
+        if(!(predicting?chooseNext(ic,chosen):typed.isEmpty()?replace(ic,chosen):chooseTyped(ic,chosen))){clear();board.notice("Curseur déplacé");}
       }
       return;
     }
@@ -607,6 +773,7 @@ final class Typing implements Azerty.Host {
       following.add(board.shift==1&&!board.casing.manual()?value.toLowerCase(Locale.FRANCE):value);
       return;
     }
+    Accent priorAccent=accent;
     boolean gap=value.codePointCount(0,value.length())==1&&needsGap(ic,value);
     clear();
     switch(value){
@@ -623,6 +790,7 @@ final class Typing implements Azerty.Host {
         if(!service.sendDefaultEditorAction(true))commit(ic,"\n");else {clearVoice();changes.finish();}
         return;
       case "del":
+        if(unaccent(ic,priorAccent))return;
         if(!TextUtils.isEmpty(ic.getSelectedText(0))){commit(ic,"");return;}
         int pos=service.cursor();
         boolean track=tracking();
@@ -639,7 +807,7 @@ final class Typing implements Azerty.Host {
         }
         refreshCase();scheduleSuggestions();
         return;
-      default:commit(ic,gap?" "+value:value);
+      default:commit(ic,gap?" "+value:value,priorAccent);
     }
   }
 }

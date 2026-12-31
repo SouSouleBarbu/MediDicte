@@ -89,7 +89,12 @@ final class Azerty extends View {
     action=f==null||(f.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0?EditorInfo.IME_ACTION_NONE:f.imeOptions&EditorInfo.IME_MASK_ACTION;
     setChoices(new String[0],false);build();
   }
+  private boolean predicting;
+  void setPredictions(String[] words){
+    setChoices(words,false);predicting=true;invalidate();
+  }
   void setChoices(String[] words,boolean uncertain){
+    predicting=false;
     if(layout!=EditorMode.TEXT&&words.length!=0)words=new String[0];
     // A delayed prediction must not change the word under a finger that's already down.
     if(pressed!=null&&pressed.title.startsWith("choice")&&!Arrays.equals(suggestions,words))cancelTouch();
@@ -300,8 +305,10 @@ final class Azerty extends View {
       icon(c,"grid",59,63,ink);
       float span=(CHOICE_RIGHT-CHOICE_LEFT)/suggestions.length;
       for(int n=0;n<suggestions.length;n++){
-        if(n==0)fill(c,new RectF(CHOICE_LEFT+4,13,CHOICE_LEFT+span-4,115),44,extra);
-        text(c,suggestions[n],CHOICE_LEFT+span*(n+.5f),64,44,n==0?accent:ink,span-33,n==0);
+        if(predicting){
+          if(n>0){float x=CHOICE_LEFT+n*span;fill(c,new RectF(x-1,36,x+1,92),1,extra);}
+        }else if(n==0)fill(c,new RectF(CHOICE_LEFT+4,13,CHOICE_LEFT+span-4,115),44,extra);
+        text(c,suggestions[n],CHOICE_LEFT+span*(n+.5f),64,44,!predicting&&n==0?accent:ink,span-33,!predicting&&n==0);
       }
       if(warn){p.setColor(accent);p.setStyle(Paint.Style.FILL);c.drawCircle(CHOICE_LEFT+29,33,7,p);}
       icon(c,"undo",1008,64,accent);

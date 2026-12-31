@@ -200,7 +200,16 @@ final class TypingExtrasCheck {
   static void run(Instrumentation test,Bundle out) throws Exception {
     waitForGlide(test);
     spacing(test,false);spacing(test,true);out.putString("swipe_to_tap_spacing","PASS");
-    typed(test,false);typed(test,true);out.putString("typed_context","PASS");
+    // Older suggestion-only path remains available when automatic accents are off.
+    android.content.SharedPreferences prefs=test.getTargetContext().getSharedPreferences("azerty",0);
+    boolean present=prefs.contains("autoAccents"),previous=prefs.getBoolean("autoAccents",true);
+    try{
+      prefs.edit().putBoolean("autoAccents",false).apply();
+      typed(test,false);typed(test,true);out.putString("typed_context","PASS");
+    }finally{
+      if(present)prefs.edit().putBoolean("autoAccents",previous).apply();
+      else prefs.edit().remove("autoAccents").apply();
+    }
     out.putString("typed_undo_redo","PASS");
     namesAndEditor(test);out.putString("name_case_editor","PASS");
     dictionary(test);out.putString("personal_words","PASS");

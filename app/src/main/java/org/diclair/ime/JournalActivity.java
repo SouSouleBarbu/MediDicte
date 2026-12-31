@@ -48,7 +48,7 @@ public final class JournalActivity extends Activity {
     status=label(this,"",14,JADE,true);space(card,12);card.addView(status);
     LinearLayout personal=card("Apprentissage sur ce téléphone");
     learn=toggle(personal,"Apprentissage personnalisé",PersonalMemory.ENABLED);
-    note(personal,"Choisir une autre proposition après un glissement apprend au clavier à mieux classer les mots pour des gestes proches. Le journal doit être actif. Les dictées et les noms détectés sont exclus. Aucune phrase n’est stockée dans les préférences apprises.");
+    note(personal,"Choisir une autre proposition après un glissement apprend au clavier à mieux classer les mots pour des gestes proches. Le journal doit être actif. Avec le contexte du glissement actif, toucher une prédiction favorise aussi ce mot après les mêmes mots précédents. Les dictées et les noms détectés sont exclus. Aucune phrase n’est stockée dans les préférences apprises.");
     learned=label(this,"",14,JADE,true);space(personal,12);personal.addView(learned);
     action(personal,"Réinitialiser les préférences apprises",v->new AlertDialog.Builder(this)
         .setTitle("Oublier les choix appris ?")
@@ -94,7 +94,7 @@ public final class JournalActivity extends Activity {
         refreshing=true;b.setChecked(false);refreshing=false;
         String note=key.equals("on")?"Une mention sur la barre d’espace indiquera que le journal est actif. Les mots glissés et leurs corrections restent sensibles, même chiffrés. Évite de saisir des informations identifiantes.":
           key.equals(Journal.PLAIN)?"Chaque export USB rendra les gestes, les mots et les corrections lisibles sans clé. Le contexte activé peut contenir des informations personnelles ou de santé. Les fichiers déjà synchronisés ne seront pas supprimés si tu désactives cette option.":
-          key.equals(PersonalMemory.ENABLED)?"Les 512 derniers choix utiles sont conservés chiffrés sur ce téléphone avec une forme simplifiée du geste et la catégorie du contexte. Désactiver met en pause. Réinitialiser efface ces préférences sans toucher au journal.":
+          key.equals(PersonalMemory.ENABLED)?"Le téléphone conserve localement jusqu’à 512 corrections de glissement et, si le contexte est actif, 512 choix du mot suivant. Les préférences sont chiffrées. Désactiver met en pause. Réinitialiser efface ces préférences sans toucher au journal.":
           key.equals(Journal.METRICS)?"À chaque export USB, le bilan non chiffré indique uniquement des nombres de gestes, de corrections et de résultats. Toute personne ayant accès au dossier pourra les lire.":
           key.equals("voice")?"Les corrections de mots dictés observées dans ce champ seront ajoutées au journal. Elles peuvent contenir des noms propres ou des données de santé.":
           key.equals(Journal.CONTEXT)?"Le journal et ses exports pourront contenir jusqu’à deux mots précédents, le domaine détecté et les candidats retrouvés dans la dernière dictée. Ces mots peuvent révéler une identité ou des données de santé. Aucun audio n’est conservé. Désactiver cette option ne retire pas les entrées existantes.":
@@ -146,8 +146,8 @@ public final class JournalActivity extends Activity {
     voice.setChecked(prefs.getBoolean("voice",false));voice.setEnabled(enabled.isChecked());
     context.setChecked(data.contextEnabled());context.setEnabled(enabled.isChecked());
     learn.setEnabled(enabled.isChecked());learn.setChecked(PersonalMemory.enabled(prefs));
-    learned.setText(prefs.getBoolean(PersonalMemory.ERROR,false)?"Apprentissage indisponible. Clavier de base actif.":
-        prefs.getInt(PersonalMemory.COUNT,0)+" choix en mémoire sur 512");
+    learned.setText((prefs.getBoolean(PersonalMemory.ERROR,false)||prefs.getBoolean(NextPreferences.ERROR,false))?"Apprentissage indisponible. Clavier de base actif.":
+        prefs.getInt(PersonalMemory.COUNT,0)+" choix de glissement · "+prefs.getInt(NextPreferences.COUNT,0)+" choix du mot suivant");
     plain.setEnabled(Journal.USB.equals(dest()));plain.setChecked(plain.isEnabled()&&prefs.getBoolean(Journal.PLAIN,false));
     metrics.setEnabled(Journal.USB.equals(dest()));metrics.setChecked(metrics.isEnabled()&&prefs.getBoolean(Journal.METRICS,false));
     daily.setChecked(prefs.getBoolean("daily",false));refreshing=false;

@@ -23,7 +23,7 @@ final class PersonalWords {
     if(warmed)return;
     warmed=true;
     WORKER.execute(()->{
-      try{TypeSuggestions.prepare(app);NameSuggestions.loadLexicon(app);words(app);}catch(Exception ignored){}
+      try{Predictions.prepare(app);TypeSuggestions.prepare(app);NameSuggestions.loadLexicon(app);words(app);}catch(Exception ignored){}
     });
   }
   static List<String> words(Context c){

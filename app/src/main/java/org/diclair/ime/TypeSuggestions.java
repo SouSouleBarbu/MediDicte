@@ -55,7 +55,7 @@ final class TypeSuggestions {
     }
     return lower;
   }
-  private static String cased(String word,String prefix){
+  static String cased(String word,String prefix){
     if(prefix.length()>1&&prefix.equals(prefix.toUpperCase(Locale.FRENCH)))
       return word.toUpperCase(Locale.FRENCH);
     if(Character.isUpperCase(prefix.charAt(0)))

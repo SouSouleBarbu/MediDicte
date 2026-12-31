@@ -7,6 +7,7 @@ Réseau de référence ajusté sur des gestes synthétiques en français. Aucune
 Models trained and released by Destin Moss via youcoded.ai, 2026.
 https://huggingface.co/youcoded/swipe-typing
 Données linguistiques pour le lexique et le reclassement
+• Prédiction du mot suivant (next.tsv) · Sélection de fréquences conditionnelles et suites de mots adaptées de MediQAl, sans phrases individuelles. Attribution et licence ci-dessous.
 • MediQAl de l’ANR MALADES via la sélection PARCOMED de Health Data Hub, CC BY 4.0 selon le distributeur. Adaptation en fréquences lexicales, sans conservation de phrases dans le clavier.
 https://huggingface.co/datasets/ANR-MALADES/MediQAl
 https://huggingface.co/datasets/HealthDataHub/PARCOMED
