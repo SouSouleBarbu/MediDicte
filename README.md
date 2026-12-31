@@ -1,18 +1,20 @@
+<img src="docs/medidicte.png" width="80" alt="">
+
 # MédiDicte
 
 Clavier de dictée médicale en français pour Android 10 et versions ultérieures, processeurs ARM 64 bits. MédiDicte transcrit la voix sur le téléphone avec **UltiMed v2.1**. Le clavier fonctionne sans réseau, sans compte et sans abonnement.
 
-**[Télécharger MédiDicte 0.3.0](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/MediDicte-0.3.0.apk)** · [Versions et empreintes](https://github.com/SouSouleBarbu/MediDicte/releases) · [Modèle d’origine](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-UltiMed-v2.1-onnx) · [Crédits et licences](app/src/main/assets/NOTICE.txt)
+**[Télécharger MédiDicte 0.3.1](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.1/MediDicte-0.3.1.apk)** · [Versions et empreintes](https://github.com/SouSouleBarbu/MediDicte/releases) · [Modèle d’origine](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-UltiMed-v2.1-onnx) · [Crédits et licences](app/src/main/assets/NOTICE.txt)
 
 <img src="docs/clavier.png" width="390" alt="MédiDicte en écoute dès son ouverture"> <img src="docs/dictee.png" width="390" alt="Aperçu de la dictée d’une observation fictive après une minute et vingt-six secondes">
 
 ## Mise à jour
 
-Installer [MediDicte-0.3.0.apk](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/MediDicte-0.3.0.apk) par-dessus l’application existante. Le modèle UltiMed déjà importé reste disponible. **Le micro démarre maintenant à l’ouverture du clavier** dans un champ compatible. Choisir le clavier habituel pour taper sans dicter.
+Installer [MediDicte-0.3.1.apk](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.1/MediDicte-0.3.1.apk) par-dessus l’application existante. Le modèle UltiMed déjà importé reste disponible. Le nouveau caducée identifie MédiDicte dans le lanceur Android et sur le clavier. **Le micro démarre à l’ouverture du clavier** dans un champ compatible. Choisir le clavier habituel pour taper sans dicter.
 
 ## Première installation
 
-1. Télécharger [l’APK](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/MediDicte-0.3.0.apk) (26 Mo) et [le modèle UltiMed v2.1](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-UltiMed-v2.1.zip) (668 Mo). Prévoir 1,5 Go libres pendant l’installation. Vérifier les empreintes avec [SHA256SUMS.txt](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.0/SHA256SUMS.txt).
+1. Télécharger [l’APK](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.1/MediDicte-0.3.1.apk) (26 Mo) et [le modèle UltiMed v2.1](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.2.0/MediDicte-UltiMed-v2.1.zip) (668 Mo). Prévoir 1,5 Go libres pendant l’installation. Vérifier les empreintes avec [SHA256SUMS.txt](https://github.com/SouSouleBarbu/MediDicte/releases/download/v0.3.1/SHA256SUMS.txt).
 2. Installer l’APK signé. Ouvrir MédiDicte, toucher **Importer**, sélectionner le ZIP sans le décompresser puis attendre la vérification des quatre fichiers. Le ZIP téléchargé peut ensuite être supprimé.
 3. Autoriser le microphone et activer MédiDicte dans la liste des claviers. Il est possible de conserver son clavier habituel.
 4. Essayer une phrase fictive dans l’écran de MédiDicte avant toute utilisation. Si le clavier habituel apparaît, ouvrir le sélecteur de clavier Android et choisir **MédiDicte**.
@@ -66,6 +68,14 @@ Sur le poste de publication Windows, préparer les modifications dans `main`, au
 Le script officiel utilise trois chemins locaux fournis par `MEDIDICTE_KEYSTORE`, `MEDIDICTE_PASSWORD_FILE` et `MEDIDICTE_LINEAGE` ou par les paramètres correspondants. La preuve de rotation est également intégrée à l’APK officiel. Ne jamais déposer de clé privée ni de mot de passe dans le dépôt. L’option `-CheckOnly` lance les tests, la compilation et les contrôles de signature sans envoyer de version. L’option `-TestedApk` permet de publier le fichier déjà testé sur téléphone après comparaison avec la compilation, hors métadonnées de révision Git.
 
 La commande de publication envoie le code source, prépare le brouillon et y joint l’APK signé localement. Elle pousse ensuite le tag `vX.Y.Z`. [GitHub Actions](https://github.com/SouSouleBarbu/MediDicte/actions/workflows/release.yml) vérifie le commit, le nom, la version, les certificats et les empreintes des fichiers. Elle ajoute `SHA256SUMS.txt` et publie la préversion avec les archives du code source. Le modèle de la 0.2.0 est réutilisé. Un tag seul sans brouillon valide ne déclenche aucune publication publique. En cas d’interruption après le tag, relancer le workflow pour ce tag dans Actions.
+
+### Copie automatique dans Google Drive
+
+Sur le poste de publication, définir une fois le chemin local de la racine de « Mon Drive » avec `git config --local medidicte.driveRoot "CHEMIN_DE_MON_DRIVE"`. L’option `-DriveRoot` ou la variable `MEDIDICTE_DRIVE_ROOT` permet aussi de définir ce chemin. Google Drive pour ordinateur doit être en cours de synchronisation. Aucune autorisation Google n’est envoyée à GitHub.
+
+Après confirmation de la publication sur GitHub, le script copie l’APK signé et vérifie son empreinte SHA-256 dans le dossier synchronisé. Il retire ensuite de cette racine les anciens APK de l’application dont le nom, la version, la taille et l’empreinte correspondent aux publications GitHub. Les sous-dossiers sont ignorés. Une vérification avec `-CheckOnly` ne touche pas à Drive.
+
+En cas d’interruption après publication, reprendre uniquement la synchronisation avec `./tools/SyncDrive.ps1 -DriveRoot "CHEMIN_DE_MON_DRIVE" -Apk "CHEMIN_DE_L_APK" -Tag vX.Y.Z`. Le script refuse de republier une ancienne version ou d’écraser un fichier différent.
 
 ### Essai sur téléphone de développement
 

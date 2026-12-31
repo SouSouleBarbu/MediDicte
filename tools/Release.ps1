@@ -5,6 +5,7 @@ param(
     [string]$KeyStore = $env:MEDIDICTE_KEYSTORE,
     [string]$PasswordFile = $env:MEDIDICTE_PASSWORD_FILE,
     [string]$Lineage = $env:MEDIDICTE_LINEAGE,
+    [string]$DriveRoot = $env:MEDIDICTE_DRIVE_ROOT,
     [switch]$CheckOnly,
     [string]$TestedApk
 )
@@ -99,6 +100,11 @@ try {
         throw 'Le dépôt a changé pendant les tests.'
     }
 
+    if (!$DriveRoot) { $DriveRoot = & git config --local --get medidicte.driveRoot }
+    if ($DriveRoot -and !(Test-Path -LiteralPath $DriveRoot -PathType Container)) {
+        throw 'Connecter Google Drive pour ordinateur avant de publier.'
+    }
+
     $account = $repository.Split('/')[0]
     $request = "protocol=https`nhost=github.com`nusername=$account`n`n"
     $credential = ($request | git credential fill) | ConvertFrom-StringData
@@ -138,4 +144,7 @@ try {
     # Le tag déclenche GitHub Actions uniquement après vérification de l’envoi.
     Invoke-MediDicteGit push origin "$($head):refs/tags/$tag"
     Write-Host "Publication automatique lancée pour $tag. https://github.com/$repository/actions/workflows/release.yml"
+    if ($DriveRoot) {
+        & "$PSScriptRoot/SyncDrive.ps1" -DriveRoot $DriveRoot -Apk $apk -Tag $tag -Headers $headers -WaitSeconds 300
+    }
 } finally { Pop-Location }

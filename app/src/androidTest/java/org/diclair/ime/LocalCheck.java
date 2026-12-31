@@ -2,6 +2,8 @@ package org.diclair.ime;
 
 import android.app.*;
 import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
 import android.os.*;
 import android.view.inputmethod.*;
 import java.io.*;
@@ -16,11 +18,47 @@ public final class LocalCheck extends Instrumentation {
     start();
   }
 
+  private void checkBrand(Context c, Bundle result) throws Exception {
+    android.content.pm.PackageManager pm = c.getPackageManager();
+    String name = "MédiDicte";
+    if (!name.contentEquals(pm.getApplicationLabel(c.getApplicationInfo())))
+      throw new AssertionError("Application label");
+    android.content.pm.ServiceInfo ime =
+        pm.getServiceInfo(new ComponentName(c, DictationService.class), 0);
+    if (!name.contentEquals(ime.loadLabel(pm)) || ime.getIconResource() != R.mipmap.ic_launcher)
+      throw new AssertionError("Input method branding");
+    Drawable icon = c.getDrawable(R.mipmap.ic_launcher);
+    if (!(icon instanceof AdaptiveIconDrawable)) throw new AssertionError("Launcher icon");
+    Bitmap bm = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888);
+    icon.setBounds(0, 0, bm.getWidth(), bm.getHeight());
+    icon.draw(new Canvas(bm));
+    int green = 0, white = 0;
+    for (int y = 0; y < bm.getHeight(); y++) {
+      for (int x = 0; x < bm.getWidth(); x++) {
+        int pixel = bm.getPixel(x, y);
+        if (pixel == 0xff56f99b) green++;
+        if (pixel == Color.WHITE) white++;
+      }
+    }
+    if (green < 2000 || white < 2000) throw new AssertionError("Missing G4 symbol");
+    try (ByteArrayOutputStream data = new ByteArrayOutputStream()) {
+      bm.compress(Bitmap.CompressFormat.PNG, 100, data);
+      Bundle image = new Bundle();
+      image.putString(
+          "launcher",
+          android.util.Base64.encodeToString(data.toByteArray(), android.util.Base64.NO_WRAP));
+      sendStatus(1, image);
+    }
+    bm.recycle();
+    result.putString("branding", "PASS");
+  }
+
   @Override
   public void onStart() {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      checkBrand(c, out);
       if (!Models.ready(c)) {
         File source = Models.staged(c);
         if (source == null || !source.isFile()) throw new IOException("Missing model ZIP");
