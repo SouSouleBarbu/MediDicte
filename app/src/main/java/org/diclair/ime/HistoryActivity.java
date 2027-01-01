@@ -64,6 +64,14 @@ public final class HistoryActivity extends Activity {
     pad(notice,14,12);
     notice.setVisibility(View.GONE);
     body.addView(notice);
+    Switch priority=new Switch(this);
+    priority.setText("Proposer mes habitudes en premier");
+    priority.setTextSize(15);priority.setTextColor(INK);
+    priority.setSwitchPadding(dp(this,8));priority.setMinHeight(dp(this,52));
+    priority.setChecked(HistoryStore.priority(this));
+    priority.setOnCheckedChangeListener((button,on)->HistoryStore.priority(this,on));
+    body.addView(priority,MATCH_PARENT,WRAP_CONTENT);
+    body.addView(label(this,"Pour le mot suivant, le clavier complète les places libres par défaut. Activer la priorité peut aider en conversation et rendre les suggestions médicales moins précises.",14,MUTED,false));
     mail=new Source(body,MAIL);
     chat=new Source(body,CHAT);
     sms=new Source(body,SMS);

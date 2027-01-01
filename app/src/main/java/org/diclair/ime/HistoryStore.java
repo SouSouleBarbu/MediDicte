@@ -58,6 +58,8 @@ final class HistoryStore {
       }
     });
   }
+  static boolean priority(Context c){return prefs(c).getBoolean("nextFirst",false);}
+  static void priority(Context c,boolean on){prefs(c).edit().putBoolean("nextFirst",on).apply();}
   static synchronized void enable(Context c,int source,boolean on){
     if(busy()||state(c,source).size==0)return;
     prefs(c).edit().putBoolean(key(source),on).apply();

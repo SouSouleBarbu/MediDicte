@@ -680,7 +680,7 @@ final class Typing implements Azerty.Host {
       try{
         Predictions.prepare(app);
         List<String> favorites=personal?NextPreferences.favorites(store.options,context):Collections.emptyList();
-        words=Predictions.model().predict(left,"",history.favorites(context,favorites));
+        words=history.next(Predictions.model(),left,favorites,HistoryStore.priority(app));
       }catch(RuntimeException ignored){return;}
       if(words.length==0)return;
       Models.MAIN.post(()->{

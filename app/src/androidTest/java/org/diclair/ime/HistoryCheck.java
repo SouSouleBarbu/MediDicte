@@ -60,6 +60,10 @@ final class HistoryCheck {
       String[] choices={"village","voyage"};
       require("voyage".equals(both.rerank(choices,"le prochain")[0])&&"village".equals(g.rerank(choices,"le prochain")[0]));
       require("village".equals(both.rerank(choices,"")[0])&&"village".equals(both.rerank(choices,"dans ce")[0]));
+      NextWords m=new NextWords(new ByteArrayInputStream("le prochain\tmois jour train\n".getBytes(StandardCharsets.UTF_8)));
+      require(!HistoryStore.priority(app));
+      require(Arrays.equals(m.predict("le prochain "),both.next(m,"le prochain ",Collections.emptyList(),false)));
+      require("voyage".equals(both.next(m,"le prochain ",Collections.emptyList(),true)[0]));
       AutoSpeech motor=new AutoSpeech(app);
       String raw="Notre prochaine reunion de travail.";
       require(motor.apply(raw,(a,b)->false,both).text.contains("réunion"));

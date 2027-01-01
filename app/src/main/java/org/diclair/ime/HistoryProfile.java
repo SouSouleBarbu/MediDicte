@@ -125,6 +125,21 @@ final class HistoryProfile {
     }
     return list;
   }
+  // Preserve all existing choices by default, including explicit preferences.
+  String[] next(NextWords model,String left,List<String> explicit,boolean priority){
+    if(size==0)return model.predict(left,"",explicit);
+    if(priority)return model.predict(left,"",favorites(NextWords.context(left),explicit));
+    String[] base=model.predict(left,"",explicit);
+    if(base.length>=3)return base;
+    List<String> learned=favorites(NextWords.context(left),Collections.emptyList());
+    if(learned.isEmpty())return base;
+    Set<String> filled=new LinkedHashSet<>(Arrays.asList(base));
+    for(String w:learned){
+      if(filled.size()>=3)break;
+      filled.add(w.replace("'","’"));
+    }
+    return filled.size()==base.length?base:filled.toArray(new String[0]);
+  }
   private int evidence(String ctx,String w){
     if(ctx.isEmpty())return 0;
     if(ctx.indexOf(' ')>=0&&count(ctx+" "+w)>0)return 2*count(ctx+" "+w);

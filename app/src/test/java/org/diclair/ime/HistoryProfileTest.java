@@ -25,6 +25,24 @@ public final class HistoryProfileTest {
     assertEquals("",b.accent("reunion","Notre prochaine "));
     assertEquals("",c.accent("reunion",""));
   }
+  @Test public void nextOnlyFillsFreeSlots()throws Exception{
+    HistoryProfile p=profile(false);
+    String left="Notre futur ";
+    for(String row:Arrays.asList("","notre futur\tprojet\n","notre futur\tprojet commun\n","notre futur\tprojet commun est\n")){
+      NextWords m=new NextWords(new ByteArrayInputStream(row.getBytes("UTF-8")));
+      List<String> none=Collections.emptyList();
+      String[] base=m.predict(left,"",none);
+      String[] safe=p.next(m,left,none,false);
+      assertArrayEquals(base,Arrays.copyOf(safe,base.length));
+      assertTrue(safe.length<=3);
+      if(base.length<3)assertEquals("voyage",safe[base.length]);
+      assertEquals("voyage",p.next(m,left,none,true)[0]);
+      for(boolean first:new boolean[]{false,true}){
+        assertEquals("choix",p.next(m,left,Collections.singletonList("choix"),first)[0]);
+        assertArrayEquals(base,HistoryProfile.empty().next(m,left,none,first));
+      }
+    }
+  }
   @Test public void ranking(){
     String[] words={"village","voyage","volage"};
     assertSame(words,profile(true).rerank(words,""));
