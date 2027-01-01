@@ -51,11 +51,13 @@ public final class DictationHelpActivity extends Activity {
     nav.addView(back, WRAP_CONTENT, WRAP_CONTENT);
     list.addView(nav, MATCH_PARENT, WRAP_CONTENT);
     heading("Commandes de dictée", 26);
-    list.addView(label(this, "Ces commandes fonctionnent sur le téléphone. Les corrections s’affichent pendant la dictée. La mise en forme s’applique à la fin.", 15, MUTED, false));
+    list.addView(label(this, "Touche une formule pour voir la phrase complète et le résultat. Pendant la dictée, le bouton « Commandes » affiche la liste sans couper le micro.", 15, MUTED, false));
     space(list, 14);
     option(EDITS,"Correction vocale à la volée",
         "Corrige le brouillon en cours après une pause. Le texte déjà présent dans le champ reste intact.");
-    space(list, 8);
+    heading("Corriger à la voix",20);
+    list.addView(VoiceGuideView.build(this,false),MATCH_PARENT,WRAP_CONTENT);
+    space(list, 16);
     option(LAYOUT, "Mise en page et ponctuation",
         "Transforme les expressions dictées en signes ou en retours à la ligne.");
     space(list, 8);
@@ -66,14 +68,6 @@ public final class DictationHelpActivity extends Activity {
         + "en entier. La mise en forme dépend des mots reconnus et de la prise en charge "
         + "des retours à la ligne par le champ.", 15, INK, false));
 
-    LinearLayout edit = group("Corriger à la voix");
-    entry(edit,"Changer le dernier mot","Rendez-vous lundi, je corrige, mardi.");
-    entry(edit,"Remplacer un passage","Remplace gauche par droit.");
-    entry(edit,"Choisir en cas de doublon","La première occurrence.","La deuxième occurrence.","La dernière occurrence.","Ignore la commande.");
-    entry(edit,"Effacer la dernière phrase","Supprime la dernière phrase.");
-    entry(edit,"Revenir en arrière","Annule la correction.","Annule la suppression.","Annule le remplacement.");
-    entry(edit,"Terminer sans toucher le clavier","Clavier, termine la dictée.");
-    list.addView(label(this,"Marque une pause entre les phrases et après chaque ordre. Pour remplacer plusieurs mots, dicte le passage exact puis « par » et sa nouvelle formulation. En cas de doute, le clavier attend ton choix. Relis le résultat avant de l’utiliser.",14,MUTED,false));
     LinearLayout page = group("Mise en page");
     entry(page, "↵  Ligne suivante", "retour à la ligne", "à la ligne", "aller à la ligne", "saute une ligne");
     entry(page, "↵↵  Ligne vide", "saut de ligne");

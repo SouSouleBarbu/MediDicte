@@ -73,6 +73,13 @@ public final class SetupActivity extends Activity {
     space(root, 6);
     subtitle = label(this, "", 15, MUTED, false);
     root.addView(subtitle);
+    space(root, 14);
+    Button commands=btn(this,"Commandes de dictée",true,
+        v->startActivity(new Intent(this,DictationHelpActivity.class)));
+    commands.setMinHeight(dp(this,52));
+    root.addView(commands,MATCH_PARENT,WRAP_CONTENT);
+    space(root,6);
+    root.addView(label(this,"Retrouve les phrases à dire pour corriger, annuler ou terminer. Pendant la dictée, touche « Commandes ».",14,MUTED,false));
     space(root, 18);
     LinearLayout controls=col(this);controls.setBackground(bg(this,WHITE,22));pad(controls,16,12);
     controls.addView(label(this,"Clavier AZERTY",18,INK,true));
@@ -137,8 +144,6 @@ public final class SetupActivity extends Activity {
         ctx.addView(label(this,help[i],13,MUTED,false));
       }
       root.addView(ctx);space(root,12);
-    full(root,btn(this,"Commandes de dictée",false,v->startActivity(new Intent(this,DictationHelpActivity.class))),54);
-    space(root,8);
     full(root,btn(this,"Journal et sauvegardes",false,v->startActivity(new Intent(this,JournalActivity.class))),54);
     space(root,14);
     check = col(this);

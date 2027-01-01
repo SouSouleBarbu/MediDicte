@@ -16,6 +16,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
   private boolean voiceStepsOnly;
+  private boolean guideOnly;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
@@ -27,6 +28,7 @@ public final class LocalCheck extends Instrumentation {
     touchOnly=b!=null&&"1".equals(b.getString("touchOnly"));
     voiceEditOnly=b!=null&&"1".equals(b.getString("voiceEditOnly"));
     voiceStepsOnly=b!=null&&"1".equals(b.getString("voiceStepsOnly"));
+    guideOnly=b!=null&&"1".equals(b.getString("guideOnly"));
     start();
   }
 
@@ -70,6 +72,12 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(guideOnly){
+        GuideScreenCheck.run(this,out);
+        VoiceEditorCheck.run(this,out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(voiceStepsOnly){
         if(!"org.diclair.ime.verification".equals(c.getPackageName())||!Models.ready(c))
           throw new AssertionError("Lancer après la suite complète sur la copie isolée.");

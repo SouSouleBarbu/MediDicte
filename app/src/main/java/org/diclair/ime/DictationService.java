@@ -39,6 +39,9 @@ public class DictationService extends InputMethodService {
   private LinearLayout panel;
   private TextView message, badge, detail;
   private ScrollView scroll;
+  private ScrollView guide;
+  private Button guideButton;
+  private TextView guideStatus;
   private Button primary, secondary;
   private Space actionGap;
   private Meter meter;
@@ -127,8 +130,14 @@ public class DictationService extends InputMethodService {
     panel = col(this);
     panel.setBackgroundColor(PAPER);
     pad(panel, 14, 10);
-    LinearLayout row = brand(this, true);
-    flex(row, new Space(this), 1, 1);
+    LinearLayout row = row(this);
+    if(getResources().getConfiguration().screenWidthDp>=360){
+      addLogo(row,true);space(row,8);
+    }
+    guideButton=btn(this,"Commandes",false,v->displayGuide(guide.getVisibility()!=View.VISIBLE));
+    guideButton.setTextSize(14);pad(guideButton,4,0);
+    flex(row,guideButton,48,1);
+    space(row,8);
     badge = label(this, "", 12, JADE, true);
     row.addView(badge);
     space(row, 6);
@@ -141,7 +150,7 @@ public class DictationService extends InputMethodService {
           return true;
         });
     back.setContentDescription("Afficher le clavier AZERTY. Appui long pour choisir un clavier.");
-    row.addView(back, WRAP_CONTENT, dp(this, 46));
+    row.addView(back, WRAP_CONTENT, dp(this, 48));
     panel.addView(row);
     space(panel, 8);
     scroll = new ScrollView(this);
@@ -152,6 +161,16 @@ public class DictationService extends InputMethodService {
     scroll.addView(message, MATCH_PARENT, WRAP_CONTENT);
     scroll.setScrollbarFadingEnabled(false);
     full(panel, scroll, 120);
+    guideStatus=label(this,"",13,MUTED,true);
+    guideStatus.setGravity(Gravity.CENTER);
+    pad(guideStatus,0,4);
+    panel.addView(guideStatus,MATCH_PARENT,WRAP_CONTENT);
+    guide=new ScrollView(this);
+    guide.setBackground(bg(this,WHITE,16));
+    guide.setScrollbarFadingEnabled(false);
+    guide.setClipToOutline(true);
+    int guideHeight=Math.max(100,Math.min(236,getResources().getConfiguration().screenHeightDp-208));
+    full(panel,guide,guideHeight);
     meter = new Meter();
     full(panel, meter, 40);
     detail = label(this, "", 13, MUTED, false);
@@ -297,6 +316,7 @@ public class DictationService extends InputMethodService {
   }
 
   private void discard() {
+    if(guide!=null)displayGuide(false);
     generation++;
     stopping = true;
     target = null;
@@ -340,8 +360,33 @@ public class DictationService extends InputMethodService {
     }
   }
 
+  private void displayGuide(boolean open){
+    boolean recording=phase==Phase.RECORD;
+    boolean available=(recording||phase==Phase.IDLE||phase==Phase.SETUP)&&(preview==null||!preview.pending);
+    open=open&&available;
+    if(open){
+      if(guide.getChildCount()==0)guide.addView(VoiceGuideView.build(this,true),MATCH_PARENT,WRAP_CONTENT);
+      guide.scrollTo(0,0);
+      boolean enabled=DictationHelpActivity.edits(this);
+      guideStatus.setText((recording?"Micro actif · ":"")+
+          (enabled?"Fais défiler les commandes":"Correction vocale désactivée"));
+      guideStatus.setTextColor(recording?RED:MUTED);
+    }
+    guideButton.setEnabled(available);
+    guideButton.setText(open?"Fermer l’aide":"Commandes");
+    guideButton.setContentDescription(open?"Fermer l’aide et revoir le brouillon":"Afficher les commandes de dictée");
+    tint(guideButton,open?JADE:PALE,open?WHITE:available?INK:MUTED);
+    guideStatus.setVisibility(open?View.VISIBLE:View.GONE);
+    guide.setVisibility(open?View.VISIBLE:View.GONE);
+    scroll.setVisibility(open?View.GONE:View.VISIBLE);
+    detail.setVisibility(open?View.GONE:View.VISIBLE);
+    meter.setVisibility(recording&&!open?View.VISIBLE:View.GONE);
+    if(!open&&recording)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+  }
+
   private void show(Phase next, CharSequence body, String hint, String action) {
     phase = next;
+    displayGuide(false);
     boolean rec = next == Phase.RECORD;
     boolean busy = next == Phase.WAIT;
     panel.setKeepScreenOn(rec || busy);
@@ -750,6 +795,7 @@ public class DictationService extends InputMethodService {
     String visible=preview==null?observation.toString():preview.text;
     int n = visible.length();
     boolean pending=preview!=null&&preview.pending;
+    if(pending||!guideButton.isEnabled()&&phase==Phase.RECORD)displayGuide(false);
     choicesRow.removeAllViews();
     alternatives.removeAllViews();
     boolean choose=pending&&phase!=Phase.WAIT;

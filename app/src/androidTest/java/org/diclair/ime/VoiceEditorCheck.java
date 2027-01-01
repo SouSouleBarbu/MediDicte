@@ -74,7 +74,67 @@ final class VoiceEditorCheck {
     check(reviewing(),"La commande ambiguë doit demander une confirmation");
     expect("","Écriture avant choix");
   }
+  private void beginGuide()throws Exception{
+    begin();
+    // Render the live recording UI without starting a microphone in this test double.
+    method("show",DictationService.Phase.class,CharSequence.class,String.class,String.class)
+        .invoke(k,DictationService.Phase.RECORD,"Je t’écoute…","« Terminer » écrit dans le champ.","Terminer");
+  }
+  private void guideChecks(Bundle out)throws Exception{
+    android.widget.LinearLayout reference=VoiceGuideView.build(k,false);
+    int rows=0;
+    for(int i=0;i<reference.getChildCount();i++){
+      if(!(reference.getChildAt(i) instanceof android.widget.LinearLayout card))continue;
+      VoiceGuide.Entry item=VoiceGuide.ENTRIES.get(rows++);
+      TextView sample=null;
+      for(int child=0;child<card.getChildCount();child++){
+        if(card.getChildAt(child) instanceof TextView text&&
+            text.getText().toString().equals(item.example+"\n→ "+item.result))sample=text;
+      }
+      check(sample!=null,"Texte introuvable "+item.action);
+      check(sample.getVisibility()==View.GONE&&card.performClick()&&sample.getVisibility()==View.VISIBLE
+          &&sample.getText().toString().equals(item.example+"\n→ "+item.result),"Exemple manquant "+item.action);
+      check(card.performClick()&&sample.getVisibility()==View.GONE,"Fermeture de l’exemple");
+    }
+    check(rows==10,"Liste de commandes incomplète");
+    out.putInt("guide_examples",rows);
+    beginGuide();
+    Button toggle=button("guideButton");
+    View guide=(View)field("guide").get(k),scroll=(View)field("scroll").get(k);
+    append("Rendez-vous lundi.");
+    check(preview().contains("lundi")&&scroll.getVisibility()==View.VISIBLE,"Brouillon avant l’aide");
+    check(toggle.getVisibility()==View.VISIBLE&&toggle.isEnabled()&&toggle.performClick(),"Ouverture de l’aide");
+    check(guide.getVisibility()==View.VISIBLE&&scroll.getVisibility()==View.GONE,"Aide visible à la place du brouillon");
+    check(field("phase").get(k)==DictationService.Phase.RECORD&&"Terminer".contentEquals(button("primary").getText()),
+        "La consultation de l’aide a interrompu la dictée");
+    k.capture(test,"voiceGuide");
+    append("Je corrige, mardi.");
+    check(guide.getVisibility()==View.VISIBLE&&scroll.getVisibility()==View.GONE,"Aide fermée par un segment ordinaire");
+    check(toggle.performClick()&&guide.getVisibility()==View.GONE&&scroll.getVisibility()==View.VISIBLE,
+        "Retour au brouillon depuis l’aide");
+    check(preview().contains("Rendez-vous mardi")&&!preview().contains("lundi")&&!preview().contains("corrige"),
+        "Correction pendant la consultation de l’aide");
+    check(toggle.performClick()&&guide.getVisibility()==View.VISIBLE,"Réouverture de l’aide");
+    expect("","Écriture pendant la consultation de l’aide");
+    finish();
+    expect("Rendez-vous mardi.","Terminer depuis l’aide");
+    check(guide.getVisibility()==View.GONE,"Aide encore ouverte après la dictée");
+
+    beginGuide();
+    check(toggle.performClick()&&guide.getVisibility()==View.VISIBLE,"Aide avant une ambiguïté");
+    append(AMBIGUOUS);
+    android.view.ViewGroup options=(android.view.ViewGroup)field("choicesRow").get(k);
+    check(guide.getVisibility()==View.GONE&&scroll.getVisibility()==View.VISIBLE
+        &&((View)field("choicesBar").get(k)).getVisibility()==View.VISIBLE&&options.getChildCount()==2,
+        "Une ambiguïté doit réafficher le brouillon et les deux occurrences");
+    check(options.getChildAt(1).performClick(),"Deuxième occurrence inaccessible après l’aide");
+    expect("","Écriture avant validation de la dictée");
+    finish();
+    expect(SELECTED,"Choix pendant la dictée après l’aide");
+    out.putString("voice_guide","PASS");
+  }
   private void enabled(Bundle out)throws Exception{
+    guideChecks(out);
     begin();append("Rendez-vous lundi.");
     check(preview().contains("lundi"),"Aperçu du premier segment");
     append("Je corrige, mardi.");

@@ -95,14 +95,18 @@ final class Ui {
 
   static LinearLayout brand(Context c, boolean small) {
     LinearLayout l = row(c);
+    addLogo(l,small);
+    space(l, 10);
+    l.addView(label(c, c.getString(R.string.app_name), small ? 18 : 25, INK, true));
+    return l;
+  }
+  static void addLogo(LinearLayout l,boolean small){
+    Context c=l.getContext();
     ImageView i = new ImageView(c);
     i.setImageResource(R.drawable.ic_medidicte);
     int d = dp(c, small ? 30 : 42);
     i.setBackground(bg(c, INK, small ? 10 : 14));
     i.setClipToOutline(true);
     l.addView(i, d, d);
-    space(l, 10);
-    l.addView(label(c, c.getString(R.string.app_name), small ? 18 : 25, INK, true));
-    return l;
   }
 }
