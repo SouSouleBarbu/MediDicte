@@ -272,7 +272,8 @@ public final class SetupActivity extends Activity {
             v -> credits()),
         50);
     setContentView(scroll);
-    if(b==null&&getIntent().getBooleanExtra("compareSpeech",false))startActivity(new Intent(this,SpeechTrialActivity.class).putExtra("archiveTrial",getIntent().getBooleanExtra("archiveTrial",false)));
+    if(b==null&&getIntent().getBooleanExtra("observationTrial",false))startActivity(new Intent(this,ObservationTrialActivity.class));
+    else if(b==null&&getIntent().getBooleanExtra("compareSpeech",false))startActivity(new Intent(this,SpeechTrialActivity.class).putExtra("archiveTrial",getIntent().getBooleanExtra("archiveTrial",false)));
   }
 
   private void option(LinearLayout parent,String name,String key,boolean fallback) {
@@ -345,7 +346,8 @@ public final class SetupActivity extends Activity {
   @Override
   protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);
-    if(intent.getBooleanExtra("compareSpeech",false))startActivity(new Intent(this,SpeechTrialActivity.class).putExtra("archiveTrial",intent.getBooleanExtra("archiveTrial",false)));
+    if(intent.getBooleanExtra("observationTrial",false))startActivity(new Intent(this,ObservationTrialActivity.class));
+    else if(intent.getBooleanExtra("compareSpeech",false))startActivity(new Intent(this,SpeechTrialActivity.class).putExtra("archiveTrial",intent.getBooleanExtra("archiveTrial",false)));
   }
 
   @Override

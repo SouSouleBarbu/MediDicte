@@ -47,7 +47,7 @@ public class VoiceTrialArchiveTest {
       assertTrue(json.startsWith("{\"schema\":1,\"id\":\""+id+"\",\"session\":\""+session+
           "\",\"index\":2,\"domain\":\"medical\",\"prompt\":\"À gauche.\",\"baseline\":\"A gauche\","+
           "\"balanced\":\"À \\\"gauche\\\".\\u000a\\\\\",\"review\":true,\"samples\":"+n+",\"rate\":16000,\"created\":"));
-      assertTrue(json.endsWith(",\"version\":\"0.6.10\",\"words\":2,\"chars\":8,\"wer0\":1,\"cer0\":1,\"wer1\":0,\"cer1\":0}"));
+      assertTrue(json.endsWith(",\"version\":\""+BuildConfig.VERSION_NAME+"\",\"words\":2,\"chars\":8,\"wer0\":1,\"cer0\":1,\"wer1\":0,\"cer1\":0}"));
     }
   }
 

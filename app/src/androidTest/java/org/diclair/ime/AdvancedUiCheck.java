@@ -155,6 +155,35 @@ final class AdvancedUiCheck {
     for(Map.Entry<String,?> e:snapshot.entrySet())edit.putInt(e.getKey(),(Integer)e.getValue());
     require(edit.commit()&&p.getAll().equals(snapshot),"Restauration des scores et options");
   }
+  private static void checkLongArchive(Context c,Bundle out)throws Exception{
+    StringBuilder data=new StringBuilder();
+    try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(c.getAssets().open("observations.json"),"UTF-8"))){
+      String s;while((s=in.readLine())!=null)data.append(s);
+    }
+    org.json.JSONArray series=new org.json.JSONArray(data.toString());
+    require(series.length()==8,"Nombre d’observations");
+    String session=UUID.randomUUID().toString();
+    java.io.File folder=new java.io.File(c.getCacheDir(),"long-check-"+session);
+    for(int i=0;i<8;i++){
+      ObservationTrialActivity.Reading r=new ObservationTrialActivity.Reading(series.getJSONObject(i));
+      require((i<6?"medical":"courant").equals(r.domain)&&r.prompt.trim().split("\\s+").length>=90,"Observation courte");
+      int n=i==0?16000*120:16000;
+      short[] synthetic=new short[n];
+      for(int j=0;j<n;j++)synthetic[j]=(short)(j*31);
+      String reason=i==0?"limit":i==7?"interrupted":"finished";
+      java.io.File f=ObservationArchive.save(folder,session,i+1,1,r.title,r.domain,r.prompt,synthetic,n,reason);
+      try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(f)){
+        byte[] raw=TrialReplay.read(z.getInputStream(z.getEntry("take.wav")),44+2*n);
+        require(raw.length==44+2*n,"Longueur du signal");
+        java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        require(b.getInt(24)==16000&&b.getInt(40)==2*n,"En-tête WAV");
+        for(int j=0;j<n;j++)if(b.getShort(44+j*2)!=synthetic[j])throw new AssertionError("Signal différent");
+        org.json.JSONObject meta=new org.json.JSONObject(new String(TrialReplay.read(z.getInputStream(z.getEntry("take.json")),12000),"UTF-8"));
+        require(meta.getString("prompt").equals(r.prompt)&&meta.getBoolean("complete")==reason.equals("finished")&&meta.getInt("index")==i+1,"Métadonnées");
+      }
+    }
+    out.putString("observation_archive","PASS");
+  }
   static void run(Instrumentation test,Bundle out)throws Exception{
     Context c=test.getTargetContext();
     require("org.diclair.ime.verification".equals(c.getPackageName()),"Copie de test requise");
@@ -168,12 +197,21 @@ final class AdvancedUiCheck {
       scores.edit().clear().apply();
       settings(test,out);
       trial(test,out,scores);
+      ObservationTrialActivity screen=create(test,ObservationTrialActivity.class);
+      try{
+        require(find(panel(screen),"Enregistrer",Button.class)!=null,"Enregistreur inactif");
+        require(find(panel(screen),"Textes",Button.class)!=null,"Liste des textes");
+        require(find(panel(screen),"Terminer",Button.class)==null,"Micro déjà actif");
+        capture(test,screen,"observationScreen");
+        out.putString("observation_ui","PASS");
+      }finally{test.callActivityOnDestroy(screen);}
       return null;
     });
     try{test.runOnMainSync(task);task.get();}
     finally{
       try{restore(prefs,oldPrefs);}finally{restore(scores,oldScores);}
     }
+    checkLongArchive(c,out);
     out.putString("advanced_ui","PASS");
   }
 }

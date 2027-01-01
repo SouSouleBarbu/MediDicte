@@ -62,6 +62,7 @@ public final class SpeechSettingsActivity extends Activity {
     current=label(this,s.profile<0?"Personnalisé":SpeechConfig.PROFILES[s.profile],18,JADE,true);body.addView(current);
     note("Tout fonctionne hors ligne. Les changements s’appliquent à la prochaine dictée.");
     action("Comparer sur ma voix",true,()->startActivity(new Intent(this,SpeechTrialActivity.class)));
+    action("Observations longues",false,()->startActivity(new Intent(this,ObservationTrialActivity.class)));
     title("Profils");
     note("Choisir un profil remplace ces réglages. Tes mots, ton apprentissage et les commandes de dictée sont conservés. Le contexte audio reste désactivé tant que tu ne le choisis pas.");
     for(int i=1;i<=3;i++){int index=i;action(SpeechConfig.PROFILES[i],false,()->preset(index));}

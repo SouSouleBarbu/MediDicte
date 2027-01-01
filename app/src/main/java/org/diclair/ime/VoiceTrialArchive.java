@@ -28,7 +28,7 @@ final class VoiceTrialArchive {
         ",\"index\":"+index+",\"domain\":"+quote(index%2==1?"courant":"medical")+
         ",\"prompt\":"+quote(prompt)+",\"baseline\":"+quote(baseline)+",\"balanced\":"+quote(balanced)+
         ",\"review\":"+review+",\"samples\":"+n+",\"rate\":"+RATE+",\"created\":"+System.currentTimeMillis()+
-        ",\"version\":\"0.6.10\",\"words\":"+a.words+",\"chars\":"+a.chars+
+        ",\"version\":\""+BuildConfig.VERSION_NAME+"\",\"words\":"+a.words+",\"chars\":"+a.chars+
         ",\"wer0\":"+a.we+",\"cer0\":"+a.ce+",\"wer1\":"+b.we+",\"cer1\":"+b.ce+"}";
     // Reserve this UUID exclusively before checking the final name. Only a
     // finished, synced ZIP is ever visible to a reader enumerating *.zip.

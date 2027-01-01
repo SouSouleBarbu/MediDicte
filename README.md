@@ -1,6 +1,6 @@
-# MédiDicte 0.6.10
+# MédiDicte 0.6.11
 
-Comparer des dictées avec sa propre voix.
+Ajouter les observations longues et les corrections phonétiques.
 
 Cet instantané correspond à la variante générique Android ARM64. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

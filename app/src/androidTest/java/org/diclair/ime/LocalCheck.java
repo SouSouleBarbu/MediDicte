@@ -16,7 +16,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
   private boolean adaptationOnly,syntheticOnly;
-  private boolean advancedOnly,benchmarkOnly,shortOnly,voiceReplay;
+  private boolean advancedOnly,benchmarkOnly,shortOnly,voiceReplay,voiceVariants,voicePrepare,ablation;
   private boolean pauseSpellOnly;
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
@@ -33,7 +33,10 @@ public final class LocalCheck extends Instrumentation {
     voiceEditOnly=b!=null&&"1".equals(b.getString("voiceEditOnly"));
     adaptationOnly=b!=null&&"1".equals(b.getString("adaptationOnly"));
     shortOnly=b!=null&&"1".equals(b.getString("shortOnly"));
-    voiceReplay=b!=null&&"1".equals(b.getString("voiceReplay"));
+    voiceVariants=b!=null&&"2".equals(b.getString("voiceReplay"));
+    voicePrepare=b!=null&&"prepare".equals(b.getString("voiceReplay"));
+    ablation=b!=null&&"ablation".equals(b.getString("voiceReplay"));
+    voiceReplay=ablation||voicePrepare||voiceVariants||(b!=null&&"1".equals(b.getString("voiceReplay")));
     advancedOnly=b!=null&&"1".equals(b.getString("advancedOnly"));
     benchmarkOnly=b!=null&&"1".equals(b.getString("benchmarkOnly"));
     syntheticOnly=b!=null&&"1".equals(b.getString("syntheticOnly"));
@@ -86,13 +89,17 @@ public final class LocalCheck extends Instrumentation {
       Context c = getTargetContext();
       if(voiceReplay){
         try{
-          TrialReplay.run(this,out);
+          if(ablation)VoiceAblationCheck.run(this,out);else if(voicePrepare)TrialReplay.prepare(this,out);else TrialReplay.run(this,out,voiceVariants);
           out.putString("result","PASS");
           finish(Activity.RESULT_OK,out);
         }catch(Exception|LinkageError|OutOfMemoryError|AssertionError ignored){
           // Even malformed archives must never expose file names, audio or JSON in diagnostics.
           Bundle failure=new Bundle();
           failure.putString("result","FAIL");
+          for(StackTraceElement frame:ignored.getStackTrace())if(frame.getClassName().startsWith("org.diclair.ime.")){
+            failure.putString("stage",ignored.getClass().getSimpleName()+" "+frame.getClassName()+":"+frame.getLineNumber());
+            if(!frame.getMethodName().equals("check"))break;
+          }
           finish(Activity.RESULT_CANCELED,failure);
         }
         return;

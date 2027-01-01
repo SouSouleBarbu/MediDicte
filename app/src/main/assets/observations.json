@@ -1,0 +1,74 @@
+[
+  {
+    "title": "Cardiologie · Essoufflement progressif",
+    "domain": "medical",
+    "paragraphs": [
+      "Une patiente de soixante et onze ans est hospitalisée pour un essoufflement qui s’accentue depuis quinze jours. Elle monte habituellement deux étages sans s’arrêter. Depuis hier, elle fait une pause à mi-chemin.",
+      "Elle décrit une dyspnée en position allongée, sans douleur thoracique ni palpitations. Elle prend du bisoprolol pour une fibrillation atriale connue. À l’examen, le pouls est irrégulier et les deux chevilles sont gonflées.",
+      "La radiographie du thorax retrouve un petit épanchement pleural droit. Il n’y a pas de foyer de condensation. Au troisième jour, les œdèmes ont régressé et la patiente dort de nouveau avec un seul oreiller."
+    ]
+  },
+  {
+    "title": "Neurologie · Trouble transitoire du langage",
+    "domain": "medical",
+    "paragraphs": [
+      "Un homme de soixante-quatre ans a présenté au petit déjeuner une difficulté soudaine à trouver ses mots. Sa compagne rapporte qu’il comprenait les questions mais ne parvenait plus à nommer les objets posés devant lui.",
+      "Au même moment, il a lâché sa tasse de la main droite. Il ne rapporte ni céphalée ni perte de connaissance. Les symptômes ont complètement disparu en une vingtaine de minutes, avant l’arrivée des secours.",
+      "À l’admission, le langage est fluide et la force musculaire est symétrique aux quatre membres. Le scanner ne montre pas d’hémorragie intracrânienne. L’hypothèse retenue à ce stade est celle d’un accident ischémique transitoire."
+    ]
+  },
+  {
+    "title": "Psychiatrie · Suivi après un épisode dépressif",
+    "domain": "medical",
+    "paragraphs": [
+      "La patiente est revue six semaines après sa sortie d’hospitalisation pour un épisode dépressif. Lors du dernier entretien, elle signalait des réveils précoces et ne sortait pratiquement plus de chez elle.",
+      "Elle prend de la venlafaxine à libération prolongée le matin. Les nausées rapportées pendant la première semaine ont disparu. Elle se plaint encore de sueurs nocturnes, sans fièvre ni perte de poids.",
+      "Au cours de l’entretien, le discours est spontané et le contact est bon. Elle ne rapporte pas d’idées suicidaires. L’humeur s’est améliorée, mais la reprise du travail reste une source importante d’anxiété."
+    ]
+  },
+  {
+    "title": "Urgences · Douleur du flanc gauche",
+    "domain": "medical",
+    "paragraphs": [
+      "Un patient de quarante-deux ans consulte pour une douleur brutale du flanc gauche apparue en pleine nuit. La douleur évolue par crises, irradie vers l’aine et s’accompagne de nausées sans vomissement.",
+      "Il a déjà présenté un épisode comparable du côté droit il y a trois ans. Ce matin, il a pris du paracétamol sans soulagement durable. À l’examen, la percussion de la fosse lombaire gauche est douloureuse.",
+      "La bandelette urinaire révèle la présence de sang, sans leucocytes ni nitrites. Le scanner montre un calcul de quatre millimètres dans la portion distale de l’uretère gauche. La douleur a nettement diminué au cours de la surveillance."
+    ]
+  },
+  {
+    "title": "Pneumologie · Toux et gêne respiratoire",
+    "domain": "medical",
+    "paragraphs": [
+      "Une femme de cinquante-huit ans, suivie pour un asthme depuis l’adolescence, consulte après quatre jours de toux initialement sèche. Elle signale depuis cette nuit une respiration sifflante et une dyspnée au moindre effort.",
+      "Elle a utilisé son inhalateur de salbutamol à plusieurs reprises, avec une amélioration de courte durée. Elle ne décrit pas de douleur à l’inspiration. La saturation en oxygène est de quatre-vingt-quatorze pour cent en air ambiant.",
+      "L’auscultation retrouve des sibilants diffus, plus marqués à l’expiration, sans crépitants localisés. La radiographie ne montre pas de foyer pulmonaire. En fin de matinée, la patiente peut à nouveau parler sans interrompre ses phrases."
+    ]
+  },
+  {
+    "title": "Médecine interne · Malaise et bilan médicamenteux",
+    "domain": "medical",
+    "paragraphs": [
+      "Une patiente de soixante-dix-huit ans est adressée après une chute sans perte de connaissance. Elle explique avoir ressenti des vertiges en se levant de son fauteuil. Depuis quelques jours, elle mange moins et se sent fatiguée.",
+      "Le traitement habituel comporte de l’hydrochlorothiazide et de la venlafaxine. La patiente précise que la dose de son antidépresseur a changé le mois dernier. Elle ne signale ni diarrhée ni vomissements récents.",
+      "L’examen retrouve une ecchymose du coude droit sans limitation des mouvements. Le bilan sanguin révèle une natrémie à cent vingt-huit millimoles par litre. Une origine médicamenteuse de cette hyponatrémie est évoquée, sans certitude à ce stade."
+    ]
+  },
+  {
+    "title": "Vie quotidienne · Une répétition au théâtre",
+    "domain": "courant",
+    "paragraphs": [
+      "Hier soir, je suis arrivé au théâtre un peu avant les autres. La porte de droite était fermée, alors j’ai fait le tour du bâtiment pour entrer par la petite cour qui donne sur le marché.",
+      "Sur scène, la comédienne répétait le passage où elle décrit une scène de crime. Elle avait la voix plus grave que d’habitude. Au fond de la salle, on distinguait à peine les derniers mots de chaque phrase.",
+      "Le régisseur a déplacé le micro de quelques centimètres vers la gauche. Cette fois, tout le monde a entendu la fin de la réplique. Après la répétition, nous avons réservé une table pour le lendemain soir."
+    ]
+  },
+  {
+    "title": "Vie quotidienne · Un trajet en train",
+    "domain": "courant",
+    "paragraphs": [
+      "Ce matin, j’ai pris le train de sept heures pour aller voir ma sœur sur la côte. À la gare, une annonce indiquait que le départ aurait lieu voie quatre et non voie trois.",
+      "Comme il me restait encore un peu de temps, je suis passé à la boulangerie. La personne devant moi a patienté plusieurs minutes pendant que la vendeuse cherchait la monnaie au fond de la caisse.",
+      "Une fois installé, j’ai retrouvé dans la poche de mon manteau la liste des courses que je croyais avoir laissée sur le bureau. J’ai appelé ma sœur pour lui dire que j’apportais déjà le pain."
+    ]
+  }
+]
