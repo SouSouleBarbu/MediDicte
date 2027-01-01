@@ -8,9 +8,9 @@ android {
         applicationId 'org.diclair.ime'
         minSdk 29
         targetSdk 35
-        versionCode 23
+        versionCode 24
         if (project.hasProperty("validationLocale")) applicationIdSuffix ".verification"
-        versionName '0.6.6'
+        versionName '0.6.7'
         testInstrumentationRunner 'org.diclair.ime.LocalCheck'
         ndk { abiFilters 'arm64-v8a' }
     }

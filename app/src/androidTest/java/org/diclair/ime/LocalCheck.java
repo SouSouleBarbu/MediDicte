@@ -15,6 +15,8 @@ public final class LocalCheck extends Instrumentation {
   private boolean contexts, speechOnly, ruleForm, selectionOnly;
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
+  private boolean pauseSpellOnly;
+  private boolean spellingOnly;
   private boolean voiceStepsOnly;
   private boolean guideOnly;
   @Override
@@ -27,6 +29,8 @@ public final class LocalCheck extends Instrumentation {
     retapOnly=b!=null&&"1".equals(b.getString("retapOnly"));
     touchOnly=b!=null&&"1".equals(b.getString("touchOnly"));
     voiceEditOnly=b!=null&&"1".equals(b.getString("voiceEditOnly"));
+    pauseSpellOnly=b!=null&&"1".equals(b.getString("pauseSpellOnly"));
+    spellingOnly=b!=null&&"1".equals(b.getString("spellingOnly"));
     voiceStepsOnly=b!=null&&"1".equals(b.getString("voiceStepsOnly"));
     guideOnly=b!=null&&"1".equals(b.getString("guideOnly"));
     start();
@@ -113,6 +117,18 @@ public final class LocalCheck extends Instrumentation {
         try(InputStream input=c.getAssets().open(Models.BUNDLE)) {Models.install(c,input);}
         if(!Models.ready(c))throw new IOException("Incomplete import");
       }
+      if(spellingOnly){
+        try(Engine e=new Engine(Models.dir(c))){VoiceSpellingCheck.run(this,out,e);}
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
+      if(pauseSpellOnly){
+        try(Engine e=new Engine(Models.dir(c))){VoiceSpellingCheck.run(this,out,e);}
+        pauseAndGuide(out);
+        VoiceEditorCheck.run(this,out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(voiceEditOnly){
         try(Engine e=new Engine(Models.dir(c))){VoiceEditBenchmark.run(this,out,e);}
         voiceEdits(out);
@@ -187,6 +203,7 @@ public final class LocalCheck extends Instrumentation {
           out.putLong("load_ms", SystemClock.elapsedRealtime() - t);
           WordRulesCheck.speech(this,out,e);
           VoiceEditBenchmark.run(this,out,e);
+          VoiceSpellingCheck.run(this,out,e);
           t = SystemClock.elapsedRealtime();
           String s = e.transcribe(pcm, pcm.length);
           out.putLong("decode_ms", SystemClock.elapsedRealtime() - t);
@@ -216,6 +233,7 @@ public final class LocalCheck extends Instrumentation {
         }
       }
       selectionSpeech(out);
+      pauseAndGuide(out);
       voiceEdits(out);
       out.putString("result", "PASS");
       finish(Activity.RESULT_OK, out);
@@ -223,6 +241,11 @@ public final class LocalCheck extends Instrumentation {
       out.putString("error", android.util.Log.getStackTraceString(e));
       finish(Activity.RESULT_CANCELED, out);
     }
+  }
+  private void pauseAndGuide(Bundle out)throws Exception{
+    KeyboardCheck.verifyPause(this,VoiceSpellingCheck.read(this,"step1"),VoiceSpellingCheck.read(this,"step2"),out);
+    KeyboardCheck.verifySpelling(this,VoiceSpellingCheck.read(this,"letters33"),out);
+    GuideScreenCheck.run(this,out);
   }
   private void voiceEdits(Bundle out)throws Exception{
     VoiceLogCheck.run(this,out);

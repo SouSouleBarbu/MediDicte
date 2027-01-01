@@ -85,7 +85,7 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"Clavier AZERTY",18,INK,true));
     controls.addView(label(this,"Chiffres visibles  ·  Accents et symboles en 200 ms",13,MUTED,false));
     controls.addView(label(this,"Glisse sur la barre d’espace pour déplacer le curseur. Gauche et droite avancent par caractère, haut et bas par ligne dans les champs multilignes. Un appui long immobile ouvre le choix du clavier.",13,MUTED,false));
-    controls.addView(label(this,"Maintiens Maj (⇧) et glisse sur Espace avec un deuxième doigt pour sélectionner du texte. Relâche les deux doigts pour copier, couper, supprimer, changer la casse ou remplacer par dictée. Les flèches affinent la sélection. ABC revient au clavier.",13,MUTED,false));
+    controls.addView(label(this,"Maintiens Maj (⇧) et glisse sur Espace avec un deuxième doigt pour sélectionner du texte. Relâche les deux doigts pour copier, couper, supprimer, changer la casse ou remplacer par dictée. Les flèches affinent la sélection. Touche ABC pour retrouver les lettres du clavier.",13,MUTED,false));
     option(controls,"Dicter dès l’ouverture","auto",false);
     option(controls,"Majuscules automatiques","autoCaps",true);
     controls.addView(label(this,"Au début des phrases, en frappe et en glissement. La dictée et les textes collés restent inchangés.",13,MUTED,false));

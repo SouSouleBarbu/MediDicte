@@ -96,7 +96,7 @@ final class VoiceEditorCheck {
           &&sample.getText().toString().equals(item.example+"\n→ "+item.result),"Exemple manquant "+item.action);
       check(card.performClick()&&sample.getVisibility()==View.GONE,"Fermeture de l’exemple");
     }
-    check(rows==10,"Liste de commandes incomplète");
+    check(rows==12,"Liste de commandes incomplète");
     out.putInt("guide_examples",rows);
     beginGuide();
     Button toggle=button("guideButton");
@@ -135,6 +135,16 @@ final class VoiceEditorCheck {
   }
   private void enabled(Bundle out)throws Exception{
     guideChecks(out);
+    beginGuide();append("Épelle Alpha Charlie Foxtrot Alpha.");
+    check(preview().equals("ACFA."),"Aperçu de l’épellation");
+    k.capture(test,"spelling");
+    finish();expect("ACFA.","Épellation radio");
+    single("Épelle P D F fin épellation joint.","PDF joint.");
+    single("Épelle Alpha Québec Foxtrot Alpha.","AQFA.");
+    single("Le bilan est normal. Je corrige, épelle Écho Charlie Golf.","Le bilan est ECG.");
+    single("Elle épelle son nom.","Elle épelle son nom.");
+    single("Épelle Alpha inconnu Charlie.","Épelle Alpha inconnu Charlie.");
+    out.putString("spelling_editor","PASS");
     begin();append("Rendez-vous lundi.");
     check(preview().contains("lundi"),"Aperçu du premier segment");
     append("Je corrige, mardi.");
@@ -186,12 +196,17 @@ final class VoiceEditorCheck {
     if(!"org.diclair.ime.verification".equals(c.getPackageName()))throw new AssertionError("Copie de test requise");
     SharedPreferences p=c.getSharedPreferences("format-dictee",Context.MODE_PRIVATE);
     boolean wasSet=p.contains("edits"),old=p.getBoolean("edits",true);
+    boolean wasSpelling=p.contains("spelling"),oldSpelling=p.getBoolean("spelling",true);
     VoiceEditorCheck r=ui(test,()->new VoiceEditorCheck(test));
     try{
-      if(!p.edit().putBoolean("edits",true).commit())throw new AssertionError("Activation du test vocal");
+      if(!p.edit().putBoolean("edits",true).putBoolean("spelling",true).commit())throw new AssertionError("Activation du test vocal");
       ui(test,()->{r.enabled(out);return null;});
       if(!p.edit().putBoolean("edits",false).commit())throw new AssertionError("Désactivation du test vocal");
       ui(test,()->{r.single(AMBIGUOUS,AMBIGUOUS);return null;});
+      ui(test,()->{r.single("Épelle Alpha Charlie Foxtrot Alpha.","ACFA.");return null;});
+      if(!p.edit().putBoolean("spelling",false).putBoolean("edits",true).commit())throw new AssertionError("Épellation");
+      ui(test,()->{r.single("Épelle Alpha Charlie Foxtrot Alpha.","Épelle Alpha Charlie Foxtrot Alpha.");return null;});
+      out.putString("spelling_disabled","PASS");
       out.putString("voice_edits_disabled","PASS");
       out.putInt("voice_edits_editor_checks",r.checks);
       out.putString("voice_edits_editor","PASS");
@@ -199,6 +214,7 @@ final class VoiceEditorCheck {
       test.runOnMainSync(r.k::onWindowHidden);
       SharedPreferences.Editor restore=p.edit();
       if(wasSet)restore.putBoolean("edits",old);else restore.remove("edits");
+      if(wasSpelling)restore.putBoolean("spelling",oldSpelling);else restore.remove("spelling");
       if(!restore.commit())throw new AssertionError("Restauration des options de dictée");
     }
   }

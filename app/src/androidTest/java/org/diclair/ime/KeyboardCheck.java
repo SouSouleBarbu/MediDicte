@@ -12,6 +12,7 @@ import java.lang.reflect.*;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Render the actual IME into an off-screen view, with a private test editor and no mic. */
@@ -154,6 +155,7 @@ final class KeyboardCheck extends DictationService {
 
   @Override
   Input microphone() {
+    if(pauseSource!=null)return pauseSource.open();
     if (recording == null) throw new AssertionError("This test never records from the device");
     return new Input() {
       int at;
@@ -450,6 +452,156 @@ final class KeyboardCheck extends DictationService {
       k.stopPressed.countDown();
       test.runOnMainSync(k::onWindowHidden);
     }
+  }
+
+  // Each microphone opening consumes exactly one utterance. Once the samples
+  // run out, keep returning short blocks of silence until the recorder stops.
+  // In particular, the source itself cannot implement the pause under test.
+  private PauseSource pauseSource;
+  private static final class PauseSource {
+    final short[][] sounds;
+    final AtomicInteger opens=new AtomicInteger(),closes=new AtomicInteger(),reads=new AtomicInteger();
+    final CountDownLatch[] played={new CountDownLatch(1),new CountDownLatch(1)};
+    PauseSource(short[] start,short[] end){sounds=new short[][]{start,end};}
+    Input open(){
+      int number=opens.getAndIncrement();
+      if(number>=sounds.length||closes.get()!=number)throw new IllegalStateException("Ouvertures du micro");
+      short[] sound=sounds[number];
+      return new Input(){
+        private int at;
+        public int read(short[] dst){
+          reads.incrementAndGet();
+          if(closes.get()!=number)throw new IllegalStateException("Lecture après fermeture");
+          if(at==sound.length){
+            played[number].countDown();
+            Arrays.fill(dst,(short)0);
+            SystemClock.sleep(20);
+            return Math.min(dst.length,Engine.RATE/50);
+          }
+          int n=Math.min(dst.length,sound.length-at);
+          System.arraycopy(sound,at,dst,0,n);
+          at+=n;
+          SystemClock.sleep(5);
+          return n;
+        }
+        public void close(){closes.incrementAndGet();}
+      };
+    }
+    void expectClosed(int n){
+      if(opens.get()!=n||closes.get()!=n)
+        throw new AssertionError("Micro ouvert "+opens.get()+" fois, libéré "+closes.get()+" fois, attendu "+n);
+    }
+    void awaitSound(int index)throws Exception{
+      if(!played[index].await(12,TimeUnit.SECONDS))throw new AssertionError("Lecture interrompue, piste "+index);
+    }
+  }
+
+  private void voiceClick(String name,String text)throws Exception{
+    Button b=(Button)field(name).get(this);
+    if(!b.isEnabled()||b.getVisibility()!=View.VISIBLE||!text.contentEquals(b.getText())||!b.performClick())
+      throw new AssertionError("Commande inaccessible "+text+" en "+field("phase").get(this));
+  }
+  private void awaitPhase(Instrumentation test,Phase expected)throws Exception{
+    long deadline=SystemClock.elapsedRealtime()+25000;
+    while(!onUi(test,()->field("phase").get(this)==expected)){
+      if(SystemClock.elapsedRealtime()>=deadline){
+        String state=onUi(test,()->field("phase").get(this)+" "+
+            ((TextView)field("detail").get(this)).getText());
+        throw new AssertionError("Phase attendue "+expected+", obtenu "+state);
+      }
+      Thread.sleep(25);
+    }
+  }
+
+  static void verifyPause(Instrumentation test,short[] startPcm,short[] endPcm,Bundle out)throws Exception{
+    if(!"org.diclair.ime.verification".equals(test.getTargetContext().getPackageName()))
+      throw new AssertionError("Copie de test requise");
+    for(String action:new String[]{"resume","finish","cancel"}){
+      boolean resume=action.equals("resume"),cancel=action.equals("cancel");
+      KeyboardCheck k=onUi(test,()->new KeyboardCheck(test.getTargetContext()));
+      PauseSource source=new PauseSource(startPcm,endPcm);
+      AtomicInteger insertions=new AtomicInteger();
+      try{
+        onUi(test,()->{
+          android.text.Editable editor=k.editor.getEditable();
+          editor.setSpan(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){
+              if(count>0)insertions.incrementAndGet();
+            }
+            public void afterTextChanged(android.text.Editable s){}
+          },0,0,android.text.Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+          k.pauseSource=source;k.onWindowShown();
+          return null;
+        });
+        source.awaitSound(0);
+        onUi(test,()->{
+          if(k.field("phase").get(k)!=Phase.RECORD)throw new AssertionError("Micro non démarré");
+          k.voiceClick("pauseButton","Pause");
+          if(k.field("phase").get(k)!=Phase.PAUSING)throw new AssertionError("Arrêt en cours non signalé");
+          return null;
+        });
+        k.awaitPhase(test,Phase.PAUSED);
+        source.expectClosed(1);
+        int reads=source.reads.get();
+        Thread.sleep(220);
+        onUi(test,()->{
+          source.expectClosed(1);
+          if(reads==0||source.reads.get()!=reads)throw new AssertionError("Lecture pendant la pause");
+          String preview=((TextView)k.field("message").get(k)).getText().toString();
+          if(!preview.equals("Douleur au genou gauche."))throw new AssertionError("Aperçu en pause "+preview);
+          if(insertions.get()!=0||k.editor.getEditable().length()!=0)throw new AssertionError("Écriture à la pause");
+          if(resume){
+            k.capture(test,"paused");
+            k.voiceClick("pauseButton","Reprendre");
+            if(k.field("phase").get(k)!=Phase.RECORD||
+                !preview.contentEquals(((TextView)k.field("message").get(k)).getText()))
+              throw new AssertionError("Brouillon perdu à la reprise");
+          }else if(cancel)k.voiceClick("secondary","Annuler");
+          else k.voiceClick("primary","Terminer");
+          return null;
+        });
+        if(resume){
+          source.awaitSound(1);
+          onUi(test,()->{
+            if(k.editor.getEditable().length()!=0||insertions.get()!=0)
+              throw new AssertionError("Insertion avant Terminer");
+            k.voiceClick("primary","Terminer");return null;
+          });
+        }
+        k.awaitPhase(test,Phase.IDLE);
+        source.expectClosed(resume?2:1);
+        String result=onUi(test,()->k.editor.getEditable().toString());
+        String expected=cancel?"":resume?"Douleur au genou droit.":"Douleur au genou gauche.";
+        if(!expected.equals(result)||insertions.get()!=(cancel?0:1))
+          throw new AssertionError("Après "+action+" obtenu « "+result+" », insertions "+insertions.get());
+        out.putString("pause_"+action,"PASS");
+        if(resume)out.putString("pause_inserted",result);
+      }finally{test.runOnMainSync(k::onWindowHidden);}
+    }
+    out.putString("pause_release","PASS");
+  }
+  static void verifySpelling(Instrumentation test,short[] sample,Bundle out)throws Exception{
+    KeyboardCheck k=onUi(test,()->new KeyboardCheck(test.getTargetContext()));
+    PauseSource source=new PauseSource(sample,new short[0]);
+    try{
+      onUi(test,()->{k.pauseSource=source;k.onWindowShown();return null;});
+      source.awaitSound(0);
+      onUi(test,()->{k.voiceClick("pauseButton","Pause");return null;});
+      k.awaitPhase(test,Phase.PAUSED);
+      source.expectClosed(1);
+      onUi(test,()->{
+        String text=((TextView)k.field("message").get(k)).getText().toString();
+        out.putString("spell_integration_preview",text);
+        if(!"ACFA.".equals(text)||k.editor.getEditable().length()!=0)
+          throw new AssertionError("Aperçu de la piste épelée "+text);
+        k.voiceClick("primary","Terminer");
+        if(!"ACFA.".contentEquals(k.editor.getEditable()))throw new AssertionError("Insertion du sigle");
+        return null;
+      });
+      source.expectClosed(1);
+      out.putString("spell_integration","PASS");
+    }finally{test.runOnMainSync(k::onWindowHidden);}
   }
 
   private void checkInsets(Azerty board,Bundle result){

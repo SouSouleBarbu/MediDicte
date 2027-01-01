@@ -16,6 +16,10 @@ final class VoiceGuide {
           "Rendez-vous lundi, je corrige, mardi.","Rendez-vous mardi."),
       new Entry("Remplacer un mot","Remplace gauche par droit",
           "Douleur au genou gauche. Remplace gauche par droit.","Douleur au genou droit."),
+      new Entry("Épeler avec l’alphabet radio","Code radio, Alpha, Charlie, France, Alpha",
+          "Code radio, Alpha, Charlie, France, Alpha.","ACFA."),
+      new Entry("Épeler lettre par lettre","Épelle P D F",
+          "Épelle P D F fin épellation joint.","PDF joint."),
       new Entry("Remplacer un groupe de mots","Remplace une semaine par deux mois",
           "Suivi dans une semaine. Remplace une semaine par deux mois.","Suivi dans deux mois."),
       new Entry("Supprimer la dernière phrase","Supprime la dernière phrase",
@@ -37,4 +41,6 @@ final class VoiceGuide {
   static final String LIMITS="Après « je corrige », dis un seul mot. Avec « remplace … par … », utilise le texte exact, jusqu’à six mots de chaque côté. Marque une pause après l’ordre.";
   static final String UNDO="« Annule la modification » revient sur la dernière action du brouillon. Une fois le texte inséré, utilise la flèche Annuler du clavier.";
   static final String SKIP="Si le clavier attend une réponse, tu peux aussi dire « garde le texte » ou « ignore la correction ».";
+  static final String SPELL="Dis « Code radio » ou « Épelle », puis au moins deux lettres en détachant chaque mot. Pour continuer la phrase, dis « fin épellation ». Relis le sigle. Tu peux aussi dire France ou François pour F, Michel pour M, Nicolas pour N, Sophie pour S et Ursule pour U.";
+  static final String RADIO="A  Alpha   ·   B  Bravo   ·   C  Charlie\nD  Delta   ·   E  Écho   ·   F  Foxtrot\nG  Golf   ·   H  Hôtel   ·   I  India\nJ  Juliett   ·   K  Kilo   ·   L  Lima\nM  Mike   ·   N  November   ·   O  Oscar\nP  Papa   ·   Q  Québec   ·   R  Roméo\nS  Sierra   ·   T  Tango   ·   U  Uniform\nV  Victor   ·   W  Whiskey   ·   X  X-ray\nY  Yankee   ·   Z  Zulu";
 }

@@ -20,6 +20,8 @@ public final class DictationHelpActivity extends Activity {
   private static final String LAYOUT = "layout";
   private static final String MEDICAL = "medical";
   private static final String EDITS = "edits";
+  private static final String SPELLING = "spelling";
+  static boolean spelling(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE).getBoolean(SPELLING,true);}
   static boolean edits(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE).getBoolean(EDITS,true);}
   private LinearLayout list;
 
@@ -51,11 +53,13 @@ public final class DictationHelpActivity extends Activity {
     nav.addView(back, WRAP_CONTENT, WRAP_CONTENT);
     list.addView(nav, MATCH_PARENT, WRAP_CONTENT);
     heading("Commandes de dictée", 26);
-    list.addView(label(this, "Touche une formule pour voir la phrase complète et le résultat. Pendant la dictée, le bouton « Commandes » affiche la liste sans couper le micro.", 15, MUTED, false));
+    list.addView(label(this, "Touche une formule pour voir le résultat. Le bouton « Commandes » reste accessible pendant la dictée. Pour couper le micro, touche « Pause ». Quand « En pause » apparaît, tu peux reprendre ou terminer. Reste dans le même champ. Un changement de champ ou un verrouillage efface le brouillon.", 15, MUTED, false));
     space(list, 14);
     option(EDITS,"Correction vocale à la volée",
         "Corrige le brouillon en cours après une pause. Le texte déjà présent dans le champ reste intact.");
-    heading("Corriger à la voix",20);
+    space(list,8);
+    option(SPELLING,"Épellation vocale","Dis « Code radio » ou « Épelle » puis détache chaque lettre ou mot radio. L’alphabet complet figure sous les exemples.");
+    heading("Corriger et épeler à la voix",20);
     list.addView(VoiceGuideView.build(this,false),MATCH_PARENT,WRAP_CONTENT);
     space(list, 16);
     option(LAYOUT, "Mise en page et ponctuation",
@@ -151,7 +155,7 @@ public final class DictationHelpActivity extends Activity {
     control.setTextColor(INK);
     control.setSwitchPadding(dp(this, 12));
     control.setMinHeight(dp(this, 48));
-    control.setChecked(prefs.getBoolean(setting, EDITS.equals(setting)));
+    control.setChecked(prefs.getBoolean(setting, EDITS.equals(setting)||SPELLING.equals(setting)));
     control.setOnCheckedChangeListener((button, checked) ->
         prefs.edit().putBoolean(setting, checked).apply());
     card.addView(control, MATCH_PARENT, WRAP_CONTENT);

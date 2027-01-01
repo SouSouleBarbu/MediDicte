@@ -6,9 +6,9 @@ import static org.junit.Assert.*;
 
 public class VoiceGuideTest {
   @Test public void allDisplayedExamples(){
-    assertEquals(10,VoiceGuide.ENTRIES.size());
+    assertEquals(12,VoiceGuide.ENTRIES.size());
     for(VoiceGuide.Entry item:VoiceGuide.ENTRIES){
-      VoiceEdits.Result r=VoiceEdits.parse(item.example,Collections.emptyList());
+      VoiceEdits.Result r=VoiceEdits.parse(VoiceSpelling.parse(item.example).text,Collections.emptyList());
       assertFalse(item.action,r.pending);
       assertEquals(item.action,item.result,r.text);
       assertTrue(item.action,item.example.toLowerCase(java.util.Locale.FRANCE)

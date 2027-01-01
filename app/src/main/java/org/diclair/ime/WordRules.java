@@ -128,9 +128,12 @@ final class WordRules {
     return false;
   }
   String dictation(String text){
+    return dictation(text,Collections.emptyList());
+  }
+  String dictation(String text,List<String> spelled){
     if(lookup.isEmpty()||text==null||text.isEmpty())return text;
     String acronym=lookup.get("aqfa");
-    if(acronym!=null&&!acronym.isEmpty()){
+    if(acronym!=null&&!acronym.isEmpty()&&!spelled.contains("AQFA")){
       Matcher isolated=ISOLATED.matcher(text);
       if(isolated.matches())return isolated.group(1)+acronym+isolated.group(2);
     }
@@ -139,7 +142,7 @@ final class WordRules {
     int last=0;
     while(m.find()){
       String raw=m.group(),word=replace(raw);
-      if(raw.equals(word)||joined(text.substring(Math.max(0,m.start()-2),m.start()),
+      if(spelled.contains(raw)||raw.equals(word)||joined(text.substring(Math.max(0,m.start()-2),m.start()),
           text.substring(m.end(),Math.min(text.length(),m.end()+2))))continue;
       out.append(text,last,m.start()).append(word);
       last=m.end();
