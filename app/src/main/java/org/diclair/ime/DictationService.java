@@ -24,7 +24,8 @@ public class DictationService extends InputMethodService {
     LOCKED,
     SETUP,
     RECORD,
-    WAIT
+    WAIT,
+    REVIEW
   }
 
   private Typing typing;
@@ -45,6 +46,11 @@ public class DictationService extends InputMethodService {
   private volatile long generation;
   private volatile boolean stopping;
   private StringBuilder observation = new StringBuilder();
+  private final ArrayList<Integer> editChoices=new ArrayList<>();
+  private VoiceEdits.Result preview;
+  private HorizontalScrollView choicesBar;
+  private LinearLayout choicesRow;
+  private LinearLayout alternatives;
   private boolean missing;
   private boolean active;
   private InputConnection target;
@@ -152,6 +158,15 @@ public class DictationService extends InputMethodService {
     detail.setGravity(Gravity.CENTER);
     pad(detail, 2, 7);
     panel.addView(detail, MATCH_PARENT, WRAP_CONTENT);
+    choicesBar=new HorizontalScrollView(this);
+    choicesBar.setFillViewport(true);
+    choicesRow=row(this);
+    choicesBar.addView(choicesRow,WRAP_CONTENT,WRAP_CONTENT);
+    choicesBar.setVisibility(View.GONE);
+    full(panel,choicesBar,52);
+    alternatives=row(this);
+    alternatives.setVisibility(View.GONE);
+    full(panel,alternatives,52);
     LinearLayout action = row(this);
     secondary =
         btn(
@@ -288,6 +303,9 @@ public class DictationService extends InputMethodService {
     replacement = null;
     finishRequested = false;
     observation = new StringBuilder();
+    preview=null;editChoices.clear();
+    if(choicesBar!=null){choicesBar.setVisibility(View.GONE);choicesRow.removeAllViews();}
+    if(alternatives!=null){alternatives.setVisibility(View.GONE);alternatives.removeAllViews();}
     missing = false;
     if (message != null) message.setText("");
     if (panel != null) panel.setKeepScreenOn(false);
@@ -341,7 +359,7 @@ public class DictationService extends InputMethodService {
     meter.setVisibility(rec ? View.VISIBLE : View.GONE);
     detail.setText(hint);
     detail.setTextColor(MUTED);
-    secondary.setVisibility(rec || busy ? View.VISIBLE : View.GONE);
+    secondary.setVisibility(rec || busy || next==Phase.REVIEW ? View.VISIBLE : View.GONE);
     actionGap.setVisibility(secondary.getVisibility() == View.VISIBLE ? View.INVISIBLE : View.GONE);
     primary.setEnabled(!busy);
     primary.setText(action);
@@ -478,6 +496,11 @@ public class DictationService extends InputMethodService {
         stopping = true;
         waitForResult();
         break;
+      case REVIEW:
+        if(preview!=null&&!preview.pending&&finishRequested){
+          phase=Phase.WAIT;insertResult(observation.toString());
+        }
+        break;
       default:
         break;
     }
@@ -541,7 +564,8 @@ public class DictationService extends InputMethodService {
     Arrays.fill(meter.points, 0);
     if(chosen==null)show(Phase.RECORD, "Je t’écoute…", "« Terminer » écrit directement dans le champ.", "Terminer");
     else show(Phase.RECORD,"Dicte le remplacement","« Terminer » remplacera uniquement la sélection.","Terminer");
-    Thread t = new Thread(() -> capture(id), "MediDicte-micro");
+    boolean commands=DictationHelpActivity.edits(this);
+    Thread t = new Thread(() -> capture(id,commands), "MediDicte-micro");
     t.start();
   }
 
@@ -597,12 +621,12 @@ public class DictationService extends InputMethodService {
     return String.format(Locale.FRANCE, "●  %02d:%02d", seconds / 60, seconds % 60);
   }
 
-  private void capture(long id) {
+  private void capture(long id,boolean commands) {
     short[] block = new short[800];
     // Bound the amount of outstanding audio, even if the device is under heavy load.
     AtomicInteger pending = new AtomicInteger();
     String problem = null;
-    try (Segments segments = new Segments(part -> enqueue(id, pending, part))) {
+    try (Segments segments = new Segments(part -> enqueue(id, pending, part),commands)) {
       if (generation != id || stopping) {
         post(id, () -> fail("Aucune voix détectée. Réessaie."));
         return;
@@ -698,18 +722,63 @@ public class DictationService extends InputMethodService {
   private void appendText(String text) {
     if (observation.length() != 0) observation.append(' ');
     observation.append(text);
-    if (phase == Phase.RECORD || phase == Phase.WAIT) showTail();
+    if (phase == Phase.RECORD || phase == Phase.WAIT) {
+      preview=DictationHelpActivity.edits(this)?VoiceEdits.parse(observation.toString(),editChoices):null;
+      showTail();
+      if(phase==Phase.RECORD&&preview!=null&&preview.finish&&!preview.pending&&!missing)handle();
+    }
   }
 
+  private void answerButton(String label,int answer){
+    VoiceEdits.Result shown=preview;
+    Button b=btn(this,label,answer>0,v->{if(preview==shown)chooseVoiceEdit(answer);});
+    b.setTextSize(14);b.setMaxLines(2);b.setMinHeight(0);pad(b,6,2);
+    LinearLayout container=answer>0?choicesRow:alternatives;
+    boolean half=answer<=0||shown.options.size()<=2&&shown.options.stream().allMatch(s->s.length()<=32);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(half?0:WRAP_CONTENT,dp(this,46),half?1:0);
+    if(container.getChildCount()>0)lp.leftMargin=dp(this,6);
+    container.addView(b,lp);
+  }
+  void chooseVoiceEdit(int answer){
+    if(preview==null||!preview.pending||phase!=Phase.RECORD&&phase!=Phase.REVIEW||
+        !sameEditor(target,generation))return;
+    editChoices.clear();editChoices.addAll(preview.resolved);editChoices.add(answer);
+    preview=VoiceEdits.parse(observation.toString(),editChoices);
+    showTail();
+  }
   private void showTail() {
-    int n = observation.length();
+    String visible=preview==null?observation.toString():preview.text;
+    int n = visible.length();
+    boolean pending=preview!=null&&preview.pending;
+    choicesRow.removeAllViews();
+    alternatives.removeAllViews();
+    boolean choose=pending&&phase!=Phase.WAIT;
+    choicesBar.setVisibility(choose&&!preview.options.isEmpty()?View.VISIBLE:View.GONE);
+    alternatives.setVisibility(choose?View.VISIBLE:View.GONE);
+    if(choose){
+      for(int i=0;i<preview.options.size();i++)answerButton(preview.options.get(i),i+1);
+      answerButton("Ignorer l’ordre",0);
+      answerButton("Garder les paroles",-2);
+      choicesBar.scrollTo(0,0);
+    }
+    if(phase==Phase.REVIEW){
+      primary.setEnabled(!pending);
+      primary.setText(pending?"Choisis une réponse":"Insérer");
+      tint(primary,pending?PALE:JADE,pending?MUTED:WHITE);
+    }
+    if(preview!=null&&phase!=Phase.WAIT){
+      if(!preview.notice.isEmpty()){
+        detail.setText(preview.notice+(choose&&!preview.options.isEmpty()&&phase==Phase.RECORD?"  Dis « la première » ou « la deuxième ».":""));
+        detail.setTextColor(pending?INK:JADE);
+      }else detail.setText(replacement==null?"« Terminer » écrit dans le champ.":"« Terminer » remplace la sélection.");
+    }
     // The preview is bounded. The editor receives the full transcript once at the end.
     message.setGravity(Gravity.START | Gravity.TOP);
-    message.setText(n > 650 ? "… " + observation.substring(n - 650) : observation.toString());
+    message.setText(n>650?"… "+visible.substring(n-650):n==0?"Brouillon vide":visible);
     long id = generation;
     scroll.post(
         () -> {
-          if (generation == id && (phase == Phase.RECORD || phase == Phase.WAIT))
+          if (generation == id && (phase == Phase.RECORD || phase == Phase.WAIT || phase==Phase.REVIEW))
             scroll.scrollTo(0, message.getHeight());
         });
   }
@@ -736,6 +805,19 @@ public class DictationService extends InputMethodService {
       fail("Champ indisponible. Aucun texte inséré.");
       return;
     }
+    VoiceEdits.Result result=DictationHelpActivity.edits(this)?VoiceEdits.parse(text,editChoices):null;
+    if(result!=null){
+      if(result.pending){
+        if(!text.contentEquals(observation))observation=new StringBuilder(text);
+        preview=result;
+        show(Phase.REVIEW,"","Vérifie la correction.","Insérer");
+        showTail();return;
+      }
+      text=result.text;
+      if(text.isEmpty()){
+        discard();reset();detail.setText("Brouillon vide. Aucun texte inséré.");return;
+      }
+    }
     EditHistory.Selection chosen=replacement;
     CharSequence before = chosen==null ? connection.getTextBeforeCursor(1, 0) : "";
     String inserted=typing.rules().dictation(DictationHelpActivity.insertion(this, before, text));
@@ -760,7 +842,10 @@ public class DictationService extends InputMethodService {
     if(connection.commitText(inserted, 1)) {
       typing.edits.record(connection,mark);
       toBoard();
-      if(getCurrentInputConnection()==connection)typing.rememberDictation(insertAt,oldEnd,inserted);
+      if(getCurrentInputConnection()==connection){
+        typing.rememberDictation(insertAt,oldEnd,inserted);
+        if(result!=null)typing.rememberVoiceEdits(result.changes);
+      }
       message.setText("Texte inséré");
       detail.setText("Relis le texte dans ton application.");
     } else fail("Insertion refusée par l’application.");

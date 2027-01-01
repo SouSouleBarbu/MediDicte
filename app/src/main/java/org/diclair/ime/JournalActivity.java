@@ -42,7 +42,7 @@ public final class JournalActivity extends Activity {
     enabled=toggle(card,"Tracés et corrections","on");
     note(card,"Coordonnées, temps, propositions et modifications observées dans le même champ. L’absence de correction ne confirme pas le mot.");
     voice=toggle(card,"Corrections de dictée","voice");
-    note(card,"Pour chaque dictée, un identifiant et les mots modifiés avec ce clavier. Pas d’audio ni de copie intégrale du champ. Les champs privés signalés par Android sont exclus.");
+    note(card,"Le journal peut conserver les mots corrigés à la voix ou avec le clavier. Pour une phrase supprimée à la voix, il garde seulement le type de commande. Aucun audio ni copie intégrale du champ. Les champs privés signalés par Android sont exclus.");
     context=toggle(card,"Contexte du glissement",Journal.CONTEXT);
     note(card,"Jusqu’à deux mots avant le geste et un indice de contexte médical. Si la mémoire de dictée est active, les mots candidats déjà dictés sont aussi enregistrés. Cette option est indépendante du suivi des corrections vocales.");
     status=label(this,"",14,JADE,true);space(card,12);card.addView(status);

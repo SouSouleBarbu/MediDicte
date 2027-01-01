@@ -163,7 +163,8 @@ final class KeyboardCheck extends DictationService {
         if (at == recording.length) {
           endOfSpeech.countDown();
           try {
-            if (!stopPressed.await(10, TimeUnit.SECONDS)) throw new IllegalStateException();
+            // Leave time for the 10 s live-preview deadline and the off-screen capture.
+            if (!stopPressed.await(15, TimeUnit.SECONDS)) throw new IllegalStateException();
           } catch (InterruptedException ex) {
             throw new IllegalStateException(ex);
           }
@@ -348,6 +349,101 @@ final class KeyboardCheck extends DictationService {
           throw new AssertionError("Annulation incomplète du remplacement dicté");
         out.putString("selection_speech_text",text);
         out.putString("selection_speech","PASS");
+        return null;
+      });
+    }finally{
+      k.stopPressed.countDown();
+      test.runOnMainSync(k::onWindowHidden);
+    }
+  }
+
+  // Replay common01 through the recorder, silence detector and local speech model.
+  // Only key events and the audio source are simulated, never the transcription.
+  static void verifyVoiceStop(Instrumentation test,short[] pcm,Bundle out)throws Exception{
+    KeyboardCheck k=onUi(test,()->new KeyboardCheck(test.getTargetContext()));
+    try{
+      onUi(test,()->{k.recording=pcm;k.onWindowShown();return null;});
+      long limit=SystemClock.elapsedRealtime()+24000;
+      boolean seenLeft=false,seenRight=false;
+      while(true){
+        String[] now=onUi(test,()->new String[]{k.field("phase").get(k).toString(),
+            k.field("observation").get(k).toString(),k.editor.getEditable().toString(),
+            ((TextView)k.field("message").get(k)).getText().toString()});
+        if(now[0].equals("RECORD")){
+          if(!now[2].isEmpty())throw new AssertionError("Écriture avant validation");
+          if(now[3].equals("Douleur au genou gauche."))seenLeft=true;
+          if(now[3].equals("Douleur au genou droit."))seenRight=true;
+        }else if(now[0].equals("WAIT")){
+          out.putString("steps_raw",now[1]);k.stopPressed.countDown();
+        }else if(!now[2].isEmpty()){
+          out.putString("steps_inserted",now[2]);
+          if(!seenLeft||!seenRight||!now[2].equals("Douleur au genou droit."))
+            throw new AssertionError("Aperçu initial "+seenLeft+", corrigé "+seenRight+", insertion "+now[2]);
+          out.putString("steps_medical","PASS");return;
+        }
+        if(SystemClock.elapsedRealtime()>limit)throw new AssertionError("Commande de fin sans insertion "+Arrays.toString(now));
+        Thread.sleep(25);
+      }
+    }finally{
+      k.stopPressed.countDown();
+      test.runOnMainSync(k::onWindowHidden);
+    }
+  }
+
+  static void verifyLiveEdit(Instrumentation test,short[] pcm,Bundle out)throws Exception{
+    KeyboardCheck k=onUi(test,()->new KeyboardCheck(test.getTargetContext()));
+    try{
+      onUi(test,()->{
+        k.recording=pcm;
+        k.onWindowShown();
+        if(!"Terminer".contentEquals(((Button)k.field("primary").get(k)).getText()))
+          throw new AssertionError("Correction en direct, dictée non démarrée");
+        return null;
+      });
+      if(!k.endOfSpeech.await(30,TimeUnit.SECONDS))throw new AssertionError("Piste interrompue");
+      long previewDeadline=SystemClock.elapsedRealtime()+10000;
+      while(true){
+        boolean stopped=onUi(test,()->{
+          if(k.editor.getEditable().length()!=0)
+            throw new AssertionError("Insertion avant Terminer");
+          String preview=((TextView)k.field("message").get(k)).getText().toString();
+          String check=preview.toLowerCase(Locale.FRENCH);
+          if(!check.contains("mardi")||check.contains("lundi")||check.contains("corrig")){
+            if(SystemClock.elapsedRealtime()>=previewDeadline)
+              throw new AssertionError("Aperçu non corrigé avant Terminer, obtenu « "+preview+" »");
+            return false;
+          }
+          Button stop=(Button)k.field("primary").get(k);
+          if(k.field("phase").get(k)!=Phase.RECORD||!"Terminer".contentEquals(stop.getText()))
+            throw new AssertionError("Dictée arrêtée avant la correction");
+          out.putString("voice_edits_live_preview",preview);
+          k.capture(test,"voiceLive");
+          if(!stop.performClick())throw new AssertionError("Terminer inaccessible");
+          return true;
+        });
+        if(stopped)break;
+        Thread.sleep(35);
+      }
+      k.stopPressed.countDown();
+      long deadline=SystemClock.elapsedRealtime()+30000;
+      while(onUi(test,()->k.field("phase").get(k)==Phase.WAIT)){
+        if(SystemClock.elapsedRealtime()>=deadline)throw new AssertionError("Transcription trop longue");
+        Thread.sleep(50);
+      }
+      onUi(test,()->{
+        String text=k.editor.getEditable().toString();
+        out.putString("voice_edits_live_inserted",text);
+        String words=text.toLowerCase(Locale.FRENCH).replaceAll("[^\\p{L}]+"," ").trim();
+        if(!words.equals("rendez vous mardi"))
+          throw new AssertionError("Insertion corrigée attendue « Rendez-vous mardi », obtenu « "+text+" »");
+        k.onUpdateSelection(0,0,android.text.Selection.getSelectionStart(k.editor.getEditable()),
+            android.text.Selection.getSelectionEnd(k.editor.getEditable()),-1,-1);
+        k.openTools();
+        k.clickTool("Annuler");
+        if(k.editor.getEditable().length()!=0||android.text.Selection.getSelectionStart(k.editor.getEditable())!=0
+            ||android.text.Selection.getSelectionEnd(k.editor.getEditable())!=0)
+          throw new AssertionError("Annulation incomplète de la dictée corrigée");
+        out.putString("voice_edits_live","PASS");
         return null;
       });
     }finally{

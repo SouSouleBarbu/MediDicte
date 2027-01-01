@@ -14,11 +14,13 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 
-/** Offline command reference. All transformations are opt-in. */
+/** Offline command reference and local settings. */
 public final class DictationHelpActivity extends Activity {
   private static final String STORE = "format-dictee";
   private static final String LAYOUT = "layout";
   private static final String MEDICAL = "medical";
+  private static final String EDITS = "edits";
+  static boolean edits(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE).getBoolean(EDITS,true);}
   private LinearLayout list;
 
   static String insertion(Context context, CharSequence before, String text) {
@@ -49,9 +51,11 @@ public final class DictationHelpActivity extends Activity {
     nav.addView(back, WRAP_CONTENT, WRAP_CONTENT);
     list.addView(nav, MATCH_PARENT, WRAP_CONTENT);
     heading("Commandes de dictée", 26);
-    list.addView(label(this, "Choisis ce que le clavier doit mettre en forme à la fin de chaque dictée. "
-        + "Les deux options sont facultatives et fonctionnent sur le téléphone.", 15, MUTED, false));
+    list.addView(label(this, "Ces commandes fonctionnent sur le téléphone. Les corrections s’affichent pendant la dictée. La mise en forme s’applique à la fin.", 15, MUTED, false));
     space(list, 14);
+    option(EDITS,"Correction vocale à la volée",
+        "Corrige le brouillon en cours après une pause. Le texte déjà présent dans le champ reste intact.");
+    space(list, 8);
     option(LAYOUT, "Mise en page et ponctuation",
         "Transforme les expressions dictées en signes ou en retours à la ligne.");
     space(list, 8);
@@ -62,6 +66,14 @@ public final class DictationHelpActivity extends Activity {
         + "en entier. La mise en forme dépend des mots reconnus et de la prise en charge "
         + "des retours à la ligne par le champ.", 15, INK, false));
 
+    LinearLayout edit = group("Corriger à la voix");
+    entry(edit,"Changer le dernier mot","Rendez-vous lundi, je corrige, mardi.");
+    entry(edit,"Remplacer un passage","Remplace gauche par droit.");
+    entry(edit,"Choisir en cas de doublon","La première occurrence.","La deuxième occurrence.","La dernière occurrence.","Ignore la commande.");
+    entry(edit,"Effacer la dernière phrase","Supprime la dernière phrase.");
+    entry(edit,"Revenir en arrière","Annule la correction.","Annule la suppression.","Annule le remplacement.");
+    entry(edit,"Terminer sans toucher le clavier","Clavier, termine la dictée.");
+    list.addView(label(this,"Marque une pause entre les phrases et après chaque ordre. Pour remplacer plusieurs mots, dicte le passage exact puis « par » et sa nouvelle formulation. En cas de doute, le clavier attend ton choix. Relis le résultat avant de l’utiliser.",14,MUTED,false));
     LinearLayout page = group("Mise en page");
     entry(page, "↵  Ligne suivante", "retour à la ligne", "à la ligne", "aller à la ligne", "saute une ligne");
     entry(page, "↵↵  Ligne vide", "saut de ligne");
@@ -145,7 +157,7 @@ public final class DictationHelpActivity extends Activity {
     control.setTextColor(INK);
     control.setSwitchPadding(dp(this, 12));
     control.setMinHeight(dp(this, 48));
-    control.setChecked(prefs.getBoolean(setting, false));
+    control.setChecked(prefs.getBoolean(setting, EDITS.equals(setting)));
     control.setOnCheckedChangeListener((button, checked) ->
         prefs.edit().putBoolean(setting, checked).apply());
     card.addView(control, MATCH_PARENT, WRAP_CONTENT);

@@ -139,8 +139,11 @@ final class Typing implements Azerty.Host {
     return new SwipeContext.Hint(left,spoken,options);
   }
   Typing(DictationService context){
+    this(context,Journal.get(context));
+  }
+  Typing(DictationService context,Journal log){
     service=context;board=new Azerty(context,this);
-    store=Journal.get(context);PersonalMemory.prepare(store.options);
+    store=log;PersonalMemory.prepare(store.options);
     changes=new CorrectionBook((id,voice,original,after,status)->{
       if(!store.options.getBoolean("on",false)||confidential(original)||confidential(after))return;
       if(voice&&(!store.options.getBoolean("voice",false)||after.equals(original)))return;
@@ -187,6 +190,37 @@ final class Typing implements Azerty.Host {
       changes.voice(id,at,inserted);
     }
     queue();
+  }
+  // Called once after a successful insertion. Never retain a command, a sentence
+  // or the complete list in the journal queue. A deleted sentence gets one count.
+  void rememberVoiceEdits(List<VoiceEdits.Change> edits){
+    if(edits==null||edits.isEmpty()||!tracking()||!store.options.getBoolean("voice",false)
+        ||service.typingConnection()==null||!allowNames()||localDemo(service.getCurrentInputEditorInfo()))return;
+    for(VoiceEdits.Change edit:edits){
+      String kind=edit.kind;
+      if("delete".equals(kind)){
+        store.record(Journal.uid(),"voice_edit",o->o.put("status","voice_delete"));
+        continue;
+      }
+      if(!"correct".equals(kind)&&!"replace".equals(kind))continue;
+      String from=edit.before,to=edit.after;
+      if(from==null||to==null||from.isEmpty()||to.isEmpty()||from.equals(to))continue;
+      String status="voice_"+kind;
+      if(WordRules.key(from).isEmpty()||WordRules.key(to).isEmpty()){
+        store.record(Journal.uid(),"voice_edit",o->o.put("status",status));
+        continue;
+      }
+      if(ContactNames.loading()||voiceName(from)||voiceName(to))continue;
+      String before=Journal.cleanWord(from),after=Journal.cleanWord(to);
+      if(!before.isEmpty()&&!after.isEmpty())
+        store.record(Journal.uid(),"voice_edit",o->o.put("status",status).put("before",before).put("after",after));
+    }
+  }
+  private boolean voiceName(String word){
+    if(confidential(word))return true;
+    if(word.indexOf('-')<0&&word.indexOf('’')<0&&word.indexOf('\'')<0)return false;
+    for(String part:word.split("[-’']"))if(confidential(part))return true;
+    return false;
   }
   private void queue(){
     Models.MAIN.removeCallbacks(checkpoint);

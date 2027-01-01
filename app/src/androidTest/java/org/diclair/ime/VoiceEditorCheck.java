@@ -1,0 +1,145 @@
+package org.diclair.ime;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.TextView;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+
+/** Exercise the real preview, confirmation and insertion with synthetic transcript segments. */
+final class VoiceEditorCheck {
+  private static final String PREFIX="Déjà écrit. ";
+  private static final String AMBIGUOUS="Douleur gauche. Main gauche. Remplace gauche par droite.";
+  private static final String SELECTED="Douleur gauche. Main droite.";
+  private final KeyboardCheck k;
+  private final Instrumentation test;
+  private int checks;
+
+  private VoiceEditorCheck(Instrumentation t){
+    test=t;k=new KeyboardCheck(t.getTargetContext());
+  }
+  private static Field field(String name)throws Exception{
+    Field f=DictationService.class.getDeclaredField(name);f.setAccessible(true);return f;
+  }
+  private static Method method(String name,Class<?>... params)throws Exception{
+    Method m=DictationService.class.getDeclaredMethod(name,params);m.setAccessible(true);return m;
+  }
+  private static <T> T ui(Instrumentation t,Callable<T> code)throws Exception{
+    FutureTask<T> task=new FutureTask<>(code);t.runOnMainSync(task);return task.get();
+  }
+  private void check(boolean ok,String step){
+    if(!ok)throw new AssertionError(step);
+    checks++;
+  }
+  private Button button(String name)throws Exception{return (Button)field(name).get(k);}
+  private String preview()throws Exception{return ((TextView)field("message").get(k)).getText().toString();}
+  private boolean reviewing()throws Exception{return field("phase").get(k)==DictationService.Phase.REVIEW;}
+  private void expect(String suffix,String step){
+    check((PREFIX+suffix).contentEquals(k.editor.getEditable()),step+" : texte obtenu « "+k.editor.getEditable()+" »");
+  }
+  private void begin()throws Exception{
+    k.onWindowHidden();
+    k.editor.getEditable().clear();k.editor.commitText(PREFIX,1);
+    int pos=PREFIX.length();
+    k.info.initialSelStart=k.info.initialSelEnd=pos;
+    k.onStartInput(k.info,false);k.onStartInputView(k.info,false);
+    // Disarm automatic microphone startup. Only inject the recorder's text callbacks.
+    k.toBoard();k.onWindowShown();
+    method("displayBoard",boolean.class).invoke(k,false);
+    field("phase").set(k,DictationService.Phase.RECORD);
+    field("target").set(k,k.editor);
+    field("atStart").setInt(k,pos);field("atEnd").setInt(k,pos);
+  }
+  private void append(String fragment)throws Exception{
+    method("appendText",String.class).invoke(k,fragment);
+    expect("","Insertion avant Terminer");
+  }
+  private void finish()throws Exception{
+    field("finishRequested").setBoolean(k,true);
+    method("waitForResult").invoke(k);
+    method("insertResult",String.class).invoke(k,field("observation").get(k).toString());
+  }
+  private void single(String raw,String expected)throws Exception{
+    begin();append(raw);finish();
+    expect(expected,raw);
+  }
+  private void ambiguity()throws Exception{
+    begin();append(AMBIGUOUS);finish();
+    check(reviewing(),"La commande ambiguë doit demander une confirmation");
+    expect("","Écriture avant choix");
+  }
+  private void enabled(Bundle out)throws Exception{
+    begin();append("Rendez-vous lundi.");
+    check(preview().contains("lundi"),"Aperçu du premier segment");
+    append("Je corrige, mardi.");
+    String corrected=preview();
+    check(corrected.contains("Rendez-vous mardi")&&!corrected.contains("lundi")&&!corrected.contains("corrige"),
+        "Aperçu entre deux segments : "+corrected);
+    finish();expect("Rendez-vous mardi.","Correction du mot précédent");
+    out.putString("voice_edits_preview","PASS");
+
+    begin();append("Le train arrive lundi. Je corrige mardi.");
+    append("Clavier, termine la dictée.");
+    check(field("phase").get(k)==DictationService.Phase.WAIT&&field("finishRequested").getBoolean(k)
+        &&field("stopping").getBoolean(k),"Arrêt à la voix");
+    method("insertResult",String.class).invoke(k,field("observation").get(k).toString());
+    expect("Le train arrive mardi.","Validation mains libres");
+    out.putString("voice_edits_finish","PASS");
+
+    single("Douleur au genou gauche. Remplace gauche par droit.","Douleur au genou droit.");
+    single("Je rentre. Il pleut. Supprime la dernière phrase.","Je rentre.");
+    single("Je rentre. Il pleut. Supprime la dernière phrase. Annule la suppression.","Je rentre. Il pleut.");
+    single("Rendez-vous lundi. Je corrige, mardi. Annule la correction.","Rendez-vous lundi.");
+    single(AMBIGUOUS+" La deuxième occurrence.",SELECTED);
+
+    ambiguity();
+    k.capture(test,"voiceReview");
+    k.chooseVoiceEdit(2);
+    expect("","Écriture avant validation du choix");
+    Button primary=button("primary");
+    check(primary.isEnabled()&&"Insérer".contentEquals(primary.getText()),"Action Insérer indisponible");
+    check(primary.performClick(),"Validation de l’occurrence");
+    expect(SELECTED,"Modifier seulement la deuxième occurrence");
+    check(!reviewing(),"Confirmation non fermée");
+    out.putString("voice_edits_review","PASS");
+
+    ambiguity();
+    Button back=button("secondary");
+    check(back.getVisibility()==View.VISIBLE&&back.isEnabled()&&back.performClick(),"Annuler indisponible");
+    check(!reviewing(),"Annulation de la confirmation");
+    expect("","Après annulation de la confirmation");
+    ambiguity();
+    k.editor.setSelection(0,0);
+    k.onUpdateSelection(PREFIX.length(),PREFIX.length(),0,0,-1,-1);
+    check(!reviewing()&&field("target").get(k)==null,"Confirmation après déplacement du curseur");
+    expect("","Après déplacement du curseur");
+    out.putString("voice_edits_cancel","PASS");
+  }
+  static void run(Instrumentation test,Bundle out)throws Exception{
+    Context c=test.getTargetContext();
+    if(!"org.diclair.ime.verification".equals(c.getPackageName()))throw new AssertionError("Copie de test requise");
+    SharedPreferences p=c.getSharedPreferences("format-dictee",Context.MODE_PRIVATE);
+    boolean wasSet=p.contains("edits"),old=p.getBoolean("edits",true);
+    VoiceEditorCheck r=ui(test,()->new VoiceEditorCheck(test));
+    try{
+      if(!p.edit().putBoolean("edits",true).commit())throw new AssertionError("Activation du test vocal");
+      ui(test,()->{r.enabled(out);return null;});
+      if(!p.edit().putBoolean("edits",false).commit())throw new AssertionError("Désactivation du test vocal");
+      ui(test,()->{r.single(AMBIGUOUS,AMBIGUOUS);return null;});
+      out.putString("voice_edits_disabled","PASS");
+      out.putInt("voice_edits_editor_checks",r.checks);
+      out.putString("voice_edits_editor","PASS");
+    }finally{
+      test.runOnMainSync(r.k::onWindowHidden);
+      SharedPreferences.Editor restore=p.edit();
+      if(wasSet)restore.putBoolean("edits",old);else restore.remove("edits");
+      if(!restore.commit())throw new AssertionError("Restauration des options de dictée");
+    }
+  }
+}

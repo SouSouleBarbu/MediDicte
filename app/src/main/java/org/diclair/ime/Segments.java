@@ -15,6 +15,7 @@ final class Segments implements AutoCloseable {
   static final int CONTEXT = 16 * STEP;
   private static final int PAUSE = 20 * FRAME;
   private static final int FIRST_PAUSE = 12 * RATE;
+  private final int firstPause,pause;
 
   static final class Part {
     final short[] audio;
@@ -38,7 +39,12 @@ final class Segments implements AutoCloseable {
   private long total;
 
   Segments(Consumer<Part> sink) {
+    this(sink,false);
+  }
+  Segments(Consumer<Part> sink,boolean commands) {
     this.sink = sink;
+    firstPause=commands?RATE:FIRST_PAUSE;
+    pause=commands?30*FRAME:PAUSE;
   }
 
   long samples() {
@@ -55,8 +61,8 @@ final class Segments implements AutoCloseable {
       total += n;
       if (size % FRAME != 0) continue;
       quiet = energy(size - FRAME, size) < FRAME * 130L * 130 ? quiet + FRAME : 0;
-      if (size - from >= FIRST_PAUSE && quiet >= PAUSE) {
-        emit(size - PAUSE / 2, 0);
+      if (size - from >= firstPause && quiet >= pause) {
+        emit(size - pause / 2, 0);
       } else if (size == WINDOW) {
         // In noise, or with uninterrupted speech, look for a local minimum
         // on an encoder frame boundary and give both windows context.

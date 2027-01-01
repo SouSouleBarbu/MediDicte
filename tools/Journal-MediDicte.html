@@ -40,7 +40,7 @@ small,#info{color:#48656c}#info{margin:14px 0}#detail{overflow-wrap:anywhere}can
 'use strict';
 const el=id=>document.getElementById(id);
 const make=(tag,label)=>{const a=document.createElement(tag);a.textContent=label;return a};
-const names={no_correction_observed:"Sans correction observée",suggestion:"Suggestion choisie",manual:"Réécrit",glide:"Nouveau tracé",deleted:"Supprimé",confirmed:"Confirmé",restored:"Rétabli",unknown:"Indéterminé",ambiguous:"Modification ambiguë",pending:"En attente",inserted:"Inséré, suite inconnue",cancelled:"Interrompu",not_ready:"Moteur indisponible",selection:"Sélection active",rejected:"Refusé",no_match:"Non reconnu"};
+const names={voice_correct:"Corrigé à la voix",voice_replace:"Remplacé à la voix",voice_delete:"Phrase supprimée à la voix",no_correction_observed:"Sans correction observée",suggestion:"Suggestion choisie",manual:"Réécrit",glide:"Nouveau tracé",deleted:"Supprimé",confirmed:"Confirmé",restored:"Rétabli",unknown:"Indéterminé",ambiguous:"Modification ambiguë",pending:"En attente",inserted:"Inséré, suite inconnue",cancelled:"Interrompu",not_ready:"Moteur indisponible",selection:"Sélection active",rejected:"Refusé",no_match:"Non reconnu"};
 const display=s=>Object.hasOwn(names,s)?names[s]:"Indéterminé";
 const fmt=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const domains=['Neutre','Clinique','Médicament'];
@@ -122,7 +122,7 @@ function render(){
  const q=fmt(el("search").value);
  const visible=rows.filter(r=>(!el("source").value||r.source===el('source').value)&&(!el("status").value||r.status===el("status").value)&&(!el("type").value||el("type").value===(r.voice?"voice":"swipe"))&&matchesDomain(r,el('domain').value)&&(!q||fmt([r.before,r.after,...(r.choices||[]),...(r.context?.previous||[]),...(r.context?.spokenMatches||[])].join(" ")).includes(q)));
  const stats=el("stats");stats.replaceChildren();
- for(const [label,n] of [["Tracés",rows.filter(r=>r.points).length],["Mots dictés modifiés",rows.filter(r=>r.voice).length],["Gestes modifiés",rows.filter(r=>!r.voice&&['manual','glide','suggestion'].includes(r.status)).length],["Gestes sans correction observée",rows.filter(r=>!r.voice&&r.status==='no_correction_observed').length]]){
+ for(const [label,n] of [["Tracés",rows.filter(r=>r.points).length],["Corrections de dictée",rows.filter(r=>r.voice).length],["Gestes modifiés",rows.filter(r=>!r.voice&&['manual','glide','suggestion'].includes(r.status)).length],["Gestes sans correction observée",rows.filter(r=>!r.voice&&r.status==='no_correction_observed').length]]){
   const c=make('div',label);c.className='card';c.append(make("b",n.toLocaleString("fr-FR")));stats.append(c)
  }
  el('title').textContent=visible.length+' lignes sur '+rows.length;el("more").hidden=visible.length<=page;
@@ -169,3 +169,4 @@ el("files").onchange=async()=>{
 for(let id of ['type','source','status','domain','search'])el(id).oninput=()=>{page=200;render()};
 el('more').onclick=()=>{page+=200;render()};el('empty').onclick=reset;reset();
 </script></body></html>
+
