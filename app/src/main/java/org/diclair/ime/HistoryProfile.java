@@ -125,6 +125,9 @@ final class HistoryProfile {
     }
     return list;
   }
+  String[] next(NextWords model,String left,List<String> explicit,NextMode mode){
+    return next(model,left,explicit,size!=0 && mode!=null && mode.prioritize(left));
+  }
   // Preserve all existing choices by default, including explicit preferences.
   String[] next(NextWords model,String left,List<String> explicit,boolean priority){
     if(size==0)return model.predict(left,"",explicit);

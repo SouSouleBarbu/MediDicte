@@ -21,10 +21,11 @@ public final class LocalCheck extends Instrumentation {
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
   private boolean guideOnly,openingOnly,liveOpening;
-  private String history;
+  private String history, adaptive;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    adaptive=b==null?null:b.getString("adaptive");
     contexts=b!=null&&"1".equals(b.getString("contexte"));
     speechOnly=b!=null&&"1".equals(b.getString("rulesVoice"));
     ruleForm=b!=null&&"1".equals(b.getString("rulesForm"));
@@ -100,6 +101,23 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(adaptive!=null){
+        try {
+          if("editor".equals(adaptive)) {
+            try {NextWordCheck.adaptiveEditor(this,out);}
+            catch(AssertionError e){
+              if(e.getMessage()!=null && e.getMessage().matches("adaptive_[a-z0-9_]+"))out.putString("phase",e.getMessage());
+              throw e;
+            }
+          } else AdaptiveCheck.run(this,out,adaptive);
+          out.putString("result","PASS");
+          finish(Activity.RESULT_OK,out);
+        } catch(Exception|LinkageError|OutOfMemoryError|AssertionError ignored) {
+          out.putString("result","FAIL");
+          finish(Activity.RESULT_CANCELED,out);
+        }
+        return;
+      }
       if(liveOpening){
         LiveOpeningCheck.run(this,out);
         out.putString("result","PASS");

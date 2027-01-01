@@ -17,6 +17,8 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -35,6 +37,8 @@ public final class HistoryActivity extends Activity {
   private Source mail,chat,sms;
   private ScrollView scroll;
   private TextView notice;
+  private RadioGroup modes;
+  private TextView modeHint;
   private boolean resumed;
 
   @Override protected void onCreate(Bundle state){
@@ -64,14 +68,7 @@ public final class HistoryActivity extends Activity {
     pad(notice,14,12);
     notice.setVisibility(View.GONE);
     body.addView(notice);
-    Switch priority=new Switch(this);
-    priority.setText("Proposer mes habitudes en premier");
-    priority.setTextSize(15);priority.setTextColor(INK);
-    priority.setSwitchPadding(dp(this,8));priority.setMinHeight(dp(this,52));
-    priority.setChecked(HistoryStore.priority(this));
-    priority.setOnCheckedChangeListener((button,on)->HistoryStore.priority(this,on));
-    body.addView(priority,MATCH_PARENT,WRAP_CONTENT);
-    body.addView(label(this,"Pour le mot suivant, le clavier complète les places libres par défaut. Activer la priorité peut aider en conversation et rendre les suggestions médicales moins précises.",14,MUTED,false));
+    nextWordModes(body);
     mail=new Source(body,MAIL);
     chat=new Source(body,CHAT);
     sms=new Source(body,SMS);
@@ -84,6 +81,62 @@ public final class HistoryActivity extends Activity {
     space(body,14);
     setContentView(scroll);
     refresh();
+  }
+
+  private void nextWordModes(LinearLayout body){
+    LinearLayout card=col(this);
+    pad(card,16,14);card.setBackground(bg(this,WHITE,22));
+    body.addView(card,MATCH_PARENT,WRAP_CONTENT);
+    TextView title=label(this,"Prédiction du mot suivant",18,INK,true);
+    title.setAccessibilityHeading(true);
+    card.addView(title);
+    space(card,4);
+    modes=new RadioGroup(this);
+    modes.setOrientation(LinearLayout.VERTICAL);
+    modes.setSaveEnabled(false);
+    card.addView(modes,MATCH_PARENT,WRAP_CONTENT);
+    addMode(NextMode.PRUDENT,"Prudent");
+    addMode(NextMode.ADAPTIVE,"Adaptatif");
+    addMode(NextMode.PRIORITY,"Prioritaire");
+    modeHint=label(this,"",14,JADE,false);
+    modeHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    modeHint.setBackground(bg(this,PALE,14));pad(modeHint,12,10);
+    card.addView(modeHint,MATCH_PARENT,WRAP_CONTENT);
+    syncMode();
+    modes.setOnCheckedChangeListener((group,id)->{
+      RadioButton selected=group.findViewById(id);
+      if(selected==null)return;
+      NextMode choice=(NextMode)selected.getTag();
+      HistoryStore.mode(this,choice);
+      describeMode(choice);
+    });
+  }
+  private void addMode(NextMode choice,String title){
+    RadioButton button=new RadioButton(this);
+    button.setId(View.generateViewId());
+    button.setSaveEnabled(false);
+    button.setTag(choice);button.setText(title);
+    button.setTextColor(INK);button.setTextSize(16);button.setMinHeight(dp(this,48));
+    button.setButtonTintList(android.content.res.ColorStateList.valueOf(JADE));
+    modes.addView(button,MATCH_PARENT,WRAP_CONTENT);
+  }
+  private void syncMode(){
+    NextMode chosen=HistoryStore.mode(this);
+    for(int i=0;i<modes.getChildCount();i++){
+      View button=modes.getChildAt(i);
+      if(button.getTag()==chosen){
+        if(modes.getCheckedRadioButtonId()!=button.getId())modes.check(button.getId());
+        break;
+      }
+    }
+    describeMode(chosen);
+  }
+  private void describeMode(NextMode choice){
+    modeHint.setText(switch(choice){
+      case PRUDENT->"Tes habitudes complètent les places libres après les suggestions habituelles du clavier.";
+      case ADAPTIVE->"Tes habitudes passent en premier en français courant. Si le texte semble médical ou si le contexte est incertain, elles complètent les places libres.";
+      case PRIORITY->"Tes habitudes passent en priorité. Certaines suggestions médicales peuvent reculer.";
+    });
   }
 
   private Button action(String title,boolean strong,Runnable task){
@@ -189,7 +242,7 @@ public final class HistoryActivity extends Activity {
     if(busy&&resumed)scroll.postDelayed(poll,800);
   }
   @Override protected void onResume(){
-    super.onResume();resumed=true;refresh();
+    super.onResume();resumed=true;syncMode();refresh();
   }
   @Override protected void onPause(){
     resumed=false;scroll.removeCallbacks(poll);super.onPause();

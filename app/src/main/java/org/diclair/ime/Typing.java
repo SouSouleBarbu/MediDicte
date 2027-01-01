@@ -674,19 +674,21 @@ final class Typing implements Azerty.Host {
     int epoch=NextPreferences.epoch(store.options);
     boolean personal=preferChoices(context);
     HistoryProfile history=history();
+    int modeEpoch=HistoryStore.modeEpoch();
     Context app=service.getApplicationContext();
     PersonalWords.WORKER.execute(()->{
       String[] words;
       try{
         Predictions.prepare(app);
         List<String> favorites=personal?NextPreferences.favorites(store.options,context):Collections.emptyList();
-        words=history.next(Predictions.model(),left,favorites,HistoryStore.priority(app));
+        words=history.next(Predictions.model(),left,favorites,HistoryStore.mode(app));
       }catch(RuntimeException ignored){return;}
-      if(words.length==0)return;
+      if(words.length==0&&modeEpoch==HistoryStore.modeEpoch())return;
       Models.MAIN.post(()->{
         if(history!=history()||now!=ticket||ic!=service.typingConnection()||!nextOn()||board.getVisibility()!=View.VISIBLE||
            !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))||
            personal&&epoch!=NextPreferences.epoch(store.options))return;
+        if(modeEpoch!=HistoryStore.modeEpoch()){requestNext();return;}
         String[] displayed=rules().suggestions(words);
         if(displayed.length==0)return;
         predicting=true;nextOwner=ic;nextContext=personal?context:"";nextEpoch=epoch;

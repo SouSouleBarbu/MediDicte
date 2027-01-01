@@ -1,6 +1,6 @@
-# MédiDicte 0.6.15
+# MédiDicte 0.6.16
 
-Distinguer les priorités du profil d’écriture.
+Adapter les suggestions au contexte.
 
 Cet instantané correspond à la variante générique Android ARM64. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

@@ -141,6 +141,101 @@ final class NextWordCheck {
       if(board.suggestions.length!=0)throw new AssertionError("Propositions dans un champ spécialisé");
     }
   }
+  // Separate instrumentation entry point. Never run this with the normal keyboard
+  // package, a live editor, actual history files or a connected microphone.
+  static void adaptiveEditor(Instrumentation test,Bundle out)throws Exception{
+    android.content.Context app=test.getTargetContext();
+    if(!"org.diclair.ime.verification".equals(app.getPackageName()))
+      throw new AssertionError("adaptive_package");
+    SharedPreferences style=app.getSharedPreferences("history-import-v1",0);
+    String oldMode=style.getString("nextMode",null);
+    boolean hadFirst=style.contains("nextFirst"),oldFirst=style.getBoolean("nextFirst",false);
+    SharedPreferences keys=app.getSharedPreferences("azerty",0);
+    String[] options={PREDICT,"ctxPhrase","contacts"};
+    boolean[] present=new boolean[options.length],previous=new boolean[options.length];
+    for(int i=0;i<options.length;i++){
+      present[i]=keys.contains(options[i]);previous[i]=keys.getBoolean(options[i],false);
+    }
+    if(HistoryStore.busy()||Journal.prefs(app).getBoolean("on",false))
+      throw new AssertionError("adaptive_isolation");
+    HistoryProfile.Builder training=new HistoryProfile.Builder(new HashSet<>(
+        Arrays.asList("je","suis","libre","lundi","mardi","mercredi")));
+    for(String day:new String[]{"lundi","mardi","mercredi"})training.accept("Je suis libre "+day);
+    HistoryProfile synthetic=training.finish();
+    if(synthetic.count("je suis libre")!=3)throw new AssertionError("adaptive_fixture");
+    PharmaLexicon.medicines(app);
+    Field active=HistoryStore.class.getDeclaredField("active");active.setAccessible(true);
+    Field predicting=Azerty.class.getDeclaredField("predicting");predicting.setAccessible(true);
+    HistoryProfile saved=(HistoryProfile)active.get(null);
+    NextWordCheck[] holder=new NextWordCheck[1];
+    try{
+      keys.edit().putBoolean(PREDICT,true).putBoolean("ctxPhrase",true).putBoolean("contacts",false).apply();
+      active.set(null,synthetic);
+      NextWordCheck check=ui(test,()->{
+        NextWordCheck c=new NextWordCheck(test);
+        holder[0]=c;
+        c.service.startVoiceForTest=false;c.service.denyTestMic=true;
+        c.service.info.packageName="org.example.notes";
+        c.service.info.privateImeOptions=null;c.service.info.imeOptions=0;
+        return c;
+      });
+      NextMode[] modes={NextMode.PRUDENT,NextMode.PRUDENT,NextMode.PRIORITY,NextMode.PRIORITY,
+                        NextMode.ADAPTIVE,NextMode.ADAPTIVE,NextMode.ADAPTIVE};
+      boolean[] medical={false,true,false,true,false,true,false};
+      boolean[] learned={false,false,true,true,true,false,true};
+      long limit=SystemClock.elapsedRealtime()+30000;
+      for(int i=0;i<modes.length;i++){
+        final int index=i;
+        String prefix=medical[i]?"En consultation je suis":"Je suis";
+        ui(test,()->{
+          HistoryStore.mode(app,modes[index]);
+          check.open(TYPE_CLASS_TEXT);
+          if(check.typing.history()!=synthetic||HistoryStore.mode(app)!=modes[index])
+            throw new AssertionError("adaptive_state");
+          check.type(prefix);
+          check.tap("space");
+          if(!(prefix+" ").contentEquals(check.service.editor.getEditable()))
+            throw new AssertionError("adaptive_input");
+          return null;
+        });
+        long deadline=Math.min(limit,SystemClock.elapsedRealtime()+8000);
+        boolean matched=false;
+        while(SystemClock.elapsedRealtime()<deadline){
+          int result=ui(test,()->{
+            if(!predicting.getBoolean(check.board)||check.board.suggestions.length==0)return 0;
+            boolean correct=(learned[index]?"libre":"en").equals(check.board.suggestions[0]);
+            return correct?1:-1;
+          });
+          if(result<0)throw new AssertionError("adaptive_top1_"+index);
+          if(result==1){matched=true;break;}
+          Thread.sleep(25);
+        }
+        if(!matched)throw new AssertionError("adaptive_timeout_"+index);
+      }
+      out.putInt("adaptive_editor_checks",modes.length);
+      out.putString("adaptive_editor","PASS");
+    }catch(Exception|AssertionError failure){
+      // Do not leak editor contents, choices or raw exception messages to instrumentation logs.
+      String reason=failure.getMessage();
+      throw new AssertionError(reason!=null&&reason.matches("adaptive_(?:top1|timeout)_[0-6]")
+          ?reason:"adaptive_editor_failed");
+    }finally{
+      try{
+        if(holder[0]!=null)ui(test,()->{holder[0].service.onWindowHidden();return null;});
+      }finally{
+        active.set(null,saved);
+        SharedPreferences.Editor restore=keys.edit();
+        for(int i=0;i<options.length;i++){
+          if(present[i])restore.putBoolean(options[i],previous[i]);else restore.remove(options[i]);
+        }
+        restore.apply();
+        SharedPreferences.Editor restoreMode=style.edit();
+        if(oldMode==null)restoreMode.remove("nextMode");else restoreMode.putString("nextMode",oldMode);
+        if(hadFirst)restoreMode.putBoolean("nextFirst",oldFirst);else restoreMode.remove("nextFirst");
+        restoreMode.apply();
+      }
+    }
+  }
   static void run(Instrumentation test,Bundle out)throws Exception{
     if(!"org.diclair.ime.verification".equals(test.getTargetContext().getPackageName()))return;
     SharedPreferences p=test.getTargetContext().getSharedPreferences("azerty",0);

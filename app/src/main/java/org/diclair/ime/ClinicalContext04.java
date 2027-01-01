@@ -29,6 +29,10 @@ final class ClinicalContext04 {
       "liberation (?:prolongee|immediate|modifiee)|formes? galeniques?|voie (?:orale|intraveineuse|sous cutanee)|ordonnances?|medicaments?|medicamenteu\\w*|prescri\\w*|posolog\\w*|comprime[s]?|gelule[s]?|suppositoires?|"
       + "perfusion[s]?|injections?|ampoules?|inhalateurs?|antalgiques?|antibioti\\w*|anticoagul\\w*|antidepresseur\\w*|"
       + "vaccin\\w*|allerg\\w*|dosages?|doses?|milligrammes?|microgrammes?|mg|mcg|ui");
+  // Input already folded by NextMode. No access to future words or candidates.
+  static boolean nextEvidence(String left) {
+    return STRONG.matcher(left).find() || RX.matcher(left).find();
+  }
   private static final Pattern RX_ACTION = Pattern.compile(
       "\\b(?:prend|prennent|prenait|pris|prise|prendre|recoit|recu|utilise|administr\\w*|traite[e]?|traite[es]+|mise?|sous|arret|introduction|renouvel\\w*|traitements?)"
       + "(?: \\w+){0,4}$");

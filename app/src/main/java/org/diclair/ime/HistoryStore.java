@@ -16,6 +16,8 @@ final class HistoryStore {
   private static final ExecutorService IO=Executors.newSingleThreadExecutor();
   private static final AtomicBoolean importing=new AtomicBoolean();
   private static final AtomicInteger generation=new AtomicInteger();
+  // Changing the next-word order must not cancel an in-flight profile load or dictation.
+  private static final AtomicInteger nextGeneration=new AtomicInteger();
   private static volatile HistoryProfile active=HistoryProfile.empty();
   private static boolean prepared;
   static boolean busy(){return importing.get();}
@@ -58,8 +60,24 @@ final class HistoryStore {
       }
     });
   }
-  static boolean priority(Context c){return prefs(c).getBoolean("nextFirst",false);}
-  static void priority(Context c,boolean on){prefs(c).edit().putBoolean("nextFirst",on).apply();}
+  static NextMode mode(Context c){
+    SharedPreferences p=prefs(c);
+    String saved=p.getString("nextMode",null);
+    // Keep an existing preference unchanged until a mode is explicitly selected.
+    if(saved==null)return p.getBoolean("nextFirst",false)?NextMode.PRIORITY:NextMode.PRUDENT;
+    if(NextMode.ADAPTIVE.name().equals(saved))return NextMode.ADAPTIVE;
+    if(NextMode.PRIORITY.name().equals(saved))return NextMode.PRIORITY;
+    return NextMode.PRUDENT;
+  }
+  static int modeEpoch(){return nextGeneration.get();}
+  static synchronized void mode(Context c,NextMode value){
+    if(value==null||mode(c)==value)return;
+    prefs(c).edit().putString("nextMode",value.name())
+        .putBoolean("nextFirst",value==NextMode.PRIORITY).apply();
+    nextGeneration.incrementAndGet();
+  }
+  static boolean priority(Context c){return mode(c)==NextMode.PRIORITY;}
+  static void priority(Context c,boolean on){mode(c,on?NextMode.PRIORITY:NextMode.PRUDENT);}
   static synchronized void enable(Context c,int source,boolean on){
     if(busy()||state(c,source).size==0)return;
     prefs(c).edit().putBoolean(key(source),on).apply();
