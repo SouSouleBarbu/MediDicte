@@ -122,6 +122,7 @@ public class DictationService extends InputMethodService {
             if(typing!=null)typing.forget();
             discard();
             if (panel != null) reset();
+            restoreKeysIfNeeded();
           }
         }
       };
@@ -272,7 +273,10 @@ public class DictationService extends InputMethodService {
     if(typing!=null){
       boolean sameMode=typing.board.layout==EditorMode.detect(info);
       typing.forget();
-      displayBoard(restarting&&windowVisible&&sameMode ? onBoard : !autoVoice());
+      // A restart discards the old recording. Never carry its panel into a
+      // new session unless the user opted into opening in dictation mode.
+      boolean keepKeys=restarting&&windowVisible&&sameMode&&onBoard;
+      displayBoard(keepKeys||!autoVoice());
     }
     start = info.initialSelStart;
     end = info.initialSelEnd;
@@ -285,6 +289,7 @@ public class DictationService extends InputMethodService {
     active = true;
     if(!restarting||!windowVisible||typing!=null&&typing.board.layout!=EditorMode.detect(info))
       displayBoard(!autoVoice());
+    else restoreKeysIfNeeded();
     if(typing!=null&&onBoard)typing.refreshCase();
     if (target == null) reset();
     autoStartOnce();
@@ -340,8 +345,16 @@ public class DictationService extends InputMethodService {
   public void onWindowShown() {
     super.onWindowShown();
     windowVisible = true;
+    restoreKeysIfNeeded();
     if(typing!=null&&onBoard)typing.refreshCase();
     autoStartOnce();
+  }
+
+  // The host can show the IME before restarting its input view. A stale
+  // dictation panel (including one left by a transient TYPE_NULL) is not
+  // a request to dictate. Leave an ongoing manual recording untouched.
+  private void restoreKeysIfNeeded(){
+    if(typing!=null&&!onBoard&&target==null&&!autoVoice())displayBoard(true);
   }
 
   // Android can report these callbacks in either order and may restart input after commitText.
@@ -350,7 +363,8 @@ public class DictationService extends InputMethodService {
     if (!active || !windowVisible || opened || panel == null) return;
     opened = true;
     if(onBoard&&typing!=null)typing.requestRetap();
-    if (!onBoard && phase == Phase.IDLE && target == null) record();
+    if (!onBoard && autoVoice() && voiceField(getCurrentInputEditorInfo())
+        && phase == Phase.IDLE && target == null) record();
   }
 
   @Override

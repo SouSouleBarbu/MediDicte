@@ -48,7 +48,8 @@ final class KeyboardCheck extends DictationService {
     return editor;
   }
 
-  @Override boolean autoVoice(){return true;}
+  boolean startVoiceForTest=true,denyTestMic;
+  @Override boolean autoVoice(){return startVoiceForTest;}
   private static void finger(Azerty view,int action,float x,float y,long since,long now) {
     MotionEvent event=MotionEvent.obtain(since,now,action,x*view.sx,y*view.sy,0);
     view.onTouchEvent(event);event.recycle();
@@ -149,7 +150,7 @@ final class KeyboardCheck extends DictationService {
   // for the PCM lifecycle test without granting access to the actual sensor.
   @Override public int checkSelfPermission(String permission) {
     if(android.Manifest.permission.RECORD_AUDIO.equals(permission))
-      return android.content.pm.PackageManager.PERMISSION_GRANTED;
+      return denyTestMic?android.content.pm.PackageManager.PERMISSION_DENIED:android.content.pm.PackageManager.PERMISSION_GRANTED;
     return super.checkSelfPermission(permission);
   }
 

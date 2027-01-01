@@ -20,7 +20,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean pauseSpellOnly;
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
-  private boolean guideOnly;
+  private boolean guideOnly,openingOnly,liveOpening;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
@@ -51,6 +51,8 @@ public final class LocalCheck extends Instrumentation {
     pauseSpellOnly=b!=null&&"1".equals(b.getString("pauseSpellOnly"));
     spellingOnly=b!=null&&"1".equals(b.getString("spellingOnly"));
     voiceStepsOnly=b!=null&&"1".equals(b.getString("voiceStepsOnly"));
+    liveOpening=b!=null&&"1".equals(b.getString("liveOpening"));
+    openingOnly=b!=null&&"1".equals(b.getString("openingOnly"));
     guideOnly=b!=null&&"1".equals(b.getString("guideOnly"));
     start();
   }
@@ -95,6 +97,16 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(liveOpening){
+        LiveOpeningCheck.run(this,out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
+      if(openingOnly){
+        OpeningCheck.run(this,out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(voiceReplay){
         try{
           if(refusals05)AutoSpeechUiCheck.refusals(this,out);else if(extra05||restart05)AutoSpeechUiCheck.extra(this,out,restart05);else if(autoUi05)AutoSpeechUiCheck.run(this,out);else if(bench05)AutoSpeechUiCheck.bench(this,out);else if(decode04)AudioOnly04.run(this,out);else if(eval04)PhoneticTest04.run(this,out);else if(longRun)LongReplay03.run(this,out);else if(ablation)VoiceAblationCheck.run(this,out);else if(voicePrepare)TrialReplay.prepare(this,out);else TrialReplay.run(this,out,voiceVariants);
@@ -222,6 +234,7 @@ public final class LocalCheck extends Instrumentation {
         try(Engine engine=new Engine(Models.dir(c))){WordRulesCheck.speech(this,out,engine);}
         finish(Activity.RESULT_OK,out);return;
       }
+      OpeningCheck.run(this,out);
       KeyboardCheck.checkBoard(this,out);
       SentenceCaseCheck.run(this,out);
       ClipStoreCheck.run(this,out);
