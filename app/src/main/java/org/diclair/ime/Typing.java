@@ -227,6 +227,7 @@ final class Typing implements Azerty.Host {
     retapVotes.clear();
     drag=null;pendingPanel=null;
     acceptChoice();session++;resetWord();
+    editorRoute=new HistoryStore.EditorRoute();
     clearVoice();
     Models.MAIN.removeCallbacks(checkpoint);
     // A restarted editor may reuse the connection. Invalidate the previous selection before cancelTouch().
@@ -292,7 +293,7 @@ final class Typing implements Azerty.Host {
     retap=null;retapOwner=null;
     Models.MAIN.removeCallbacks(suggestLater);
     Models.MAIN.removeCallbacks(predictLater);
-    predicting=false;nextContext="";nextOwner=null;accent=null;spelling=null;
+    predicting=false;nextContext="";predictionPackage="";nextOwner=null;accent=null;spelling=null;
     learning=null;learnable=null;touchGesture=null;
     choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
@@ -622,7 +623,13 @@ final class Typing implements Azerty.Host {
   private boolean predicting;
   private InputConnection nextOwner;
   private String nextContext="";
-  private int nextEpoch;
+  private int nextEpoch,nextModeEpoch;
+  private String predictionPackage="";
+  private HistoryStore.EditorRoute editorRoute=new HistoryStore.EditorRoute();
+  private String editorPackage(){
+    EditorInfo info=service.getCurrentInputEditorInfo();
+    return info==null||info.packageName==null?"":info.packageName;
+  }
   private Accent accent;
   private static final class Accent {
     final InputConnection owner;
@@ -675,30 +682,36 @@ final class Typing implements Azerty.Host {
     boolean personal=preferChoices(context);
     HistoryProfile history=history();
     int modeEpoch=HistoryStore.modeEpoch();
+    HistoryStore.EditorRoute route=editorRoute;
+    String owner=editorPackage();
     Context app=service.getApplicationContext();
     PersonalWords.WORKER.execute(()->{
       String[] words;
       try{
         Predictions.prepare(app);
         List<String> favorites=personal?NextPreferences.favorites(store.options,context):Collections.emptyList();
-        words=history.next(Predictions.model(),left,favorites,HistoryStore.mode(app));
+        NextMode mode=history.size()==0?NextMode.PRUDENT:route.resolve(app,owner);
+        words=history.next(Predictions.model(),left,favorites,mode);
       }catch(RuntimeException ignored){return;}
       if(words.length==0&&modeEpoch==HistoryStore.modeEpoch())return;
       Models.MAIN.post(()->{
         if(history!=history()||now!=ticket||ic!=service.typingConnection()||!nextOn()||board.getVisibility()!=View.VISIBLE||
            !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))||
            personal&&epoch!=NextPreferences.epoch(store.options))return;
+        if(route!=editorRoute||!owner.equals(editorPackage()))return;
         if(modeEpoch!=HistoryStore.modeEpoch()){requestNext();return;}
         String[] displayed=rules().suggestions(words);
         if(displayed.length==0)return;
         predicting=true;nextOwner=ic;nextContext=personal?context:"";nextEpoch=epoch;
+        predictionPackage=owner;nextModeEpoch=modeEpoch;
         typedLeft=left;typedRight=right;
         board.setPredictions(displayed);
       });
     });
   }
   private boolean chooseNext(InputConnection ic,String word){
-    if(!predicting||!nextOn()||nextOwner!=ic||word.isEmpty()||!TextUtils.isEmpty(ic.getSelectedText(0))||
+    if(!predicting||!nextOn()||nextOwner!=ic||nextModeEpoch!=HistoryStore.modeEpoch()||
+       !predictionPackage.equals(editorPackage())||word.isEmpty()||!TextUtils.isEmpty(ic.getSelectedText(0))||
        !typedLeft.equals(before(ic))||!typedRight.equals(after(ic)))return false;
     String left=typedLeft,right=typedRight,context=nextContext;
     int epoch=nextEpoch;

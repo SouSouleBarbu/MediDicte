@@ -69,6 +69,35 @@ final class HistoryStore {
     if(NextMode.PRIORITY.name().equals(saved))return NextMode.PRIORITY;
     return NextMode.PRUDENT;
   }
+  static String medicalBrowser(Context c){
+    String name=prefs(c).getString("medicalBrowser","");
+    return NextRoute.BROWSERS.containsKey(name)?name:"";
+  }
+  static synchronized void medicalBrowser(Context c,String name){
+    if(name==null||(!name.isEmpty()&&!NextRoute.BROWSERS.containsKey(name)))return;
+    if(name.equals(medicalBrowser(c)))return;
+    prefs(c).edit().putString("medicalBrowser",name).apply();
+    nextGeneration.incrementAndGet();
+  }
+
+  // Owned by one input session, never shared across editor restarts. Called on the prediction worker.
+  static final class EditorRoute {
+    private boolean resolved;
+    private String smsApp;
+    NextMode resolve(Context app,String owner){
+      NextMode setting=mode(app);
+      if(setting!=NextMode.ADAPTIVE||owner.isEmpty())return setting;
+      String browser=medicalBrowser(app);
+      NextMode direct=NextRoute.choose(setting,owner,null,browser);
+      if(direct!=NextMode.ADAPTIVE)return direct;
+      if(!resolved){
+        try{smsApp=android.provider.Telephony.Sms.getDefaultSmsPackage(app);}
+        catch(RuntimeException unavailable){smsApp=null;}
+        resolved=true;
+      }
+      return NextRoute.choose(setting,owner,smsApp,browser);
+    }
+  }
   static int modeEpoch(){return nextGeneration.get();}
   static synchronized void mode(Context c,NextMode value){
     if(value==null||mode(c)==value)return;

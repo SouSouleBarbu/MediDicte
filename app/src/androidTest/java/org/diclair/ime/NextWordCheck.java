@@ -144,11 +144,18 @@ final class NextWordCheck {
   // Separate instrumentation entry point. Never run this with the normal keyboard
   // package, a live editor, actual history files or a connected microphone.
   static void adaptiveEditor(Instrumentation test,Bundle out)throws Exception{
+    profileEditor(test,out,false);
+  }
+  static void messagingEditor(Instrumentation test,Bundle out)throws Exception{
+    profileEditor(test,out,true);
+  }
+  private static void profileEditor(Instrumentation test,Bundle out,boolean messaging)throws Exception{
     android.content.Context app=test.getTargetContext();
     if(!"org.diclair.ime.verification".equals(app.getPackageName()))
       throw new AssertionError("adaptive_package");
     SharedPreferences style=app.getSharedPreferences("history-import-v1",0);
     String oldMode=style.getString("nextMode",null);
+    String oldBrowser=style.getString("medicalBrowser",null);
     boolean hadFirst=style.contains("nextFirst"),oldFirst=style.getBoolean("nextFirst",false);
     SharedPreferences keys=app.getSharedPreferences("azerty",0);
     String[] options={PREDICT,"ctxPhrase","contacts"};
@@ -179,16 +186,43 @@ final class NextWordCheck {
         c.service.info.privateImeOptions=null;c.service.info.imeOptions=0;
         return c;
       });
-      NextMode[] modes={NextMode.PRUDENT,NextMode.PRUDENT,NextMode.PRIORITY,NextMode.PRIORITY,
-                        NextMode.ADAPTIVE,NextMode.ADAPTIVE,NextMode.ADAPTIVE};
+      String[] apps={"org.example.notes","com.whatsapp","com.whatsapp.fake","com.whatsapp.w4b",
+                     "com.google.android.apps.messaging","com.samsung.android.messaging",
+                     "com.whatsapp","com.whatsapp","org.example.notes","com.google.android.apps.messaging",
+                     "org.mozilla.firefox","com.android.chrome"};
+      NextMode[] modes=messaging?new NextMode[apps.length]:new NextMode[]{
+          NextMode.PRUDENT,NextMode.PRUDENT,NextMode.PRIORITY,NextMode.PRIORITY,
+          NextMode.ADAPTIVE,NextMode.ADAPTIVE,NextMode.ADAPTIVE};
+      if(messaging){
+        Arrays.fill(modes,NextMode.ADAPTIVE);
+        modes[6]=NextMode.PRUDENT;
+      }
       boolean[] medical={false,true,false,true,false,true,false};
-      boolean[] learned={false,false,true,true,true,false,true};
+      boolean[] learned=messaging?new boolean[]{false,true,false,true,true,true,false,true,false,true,false,true}
+                                 :new boolean[]{false,false,true,true,true,false,true};
+      String lane=messaging?"messaging":"adaptive";
       long limit=SystemClock.elapsedRealtime()+30000;
       for(int i=0;i<modes.length;i++){
         final int index=i;
-        String prefix=medical[i]?"En consultation je suis":"Je suis";
+        String prefix=(messaging?i<10:medical[i])?"En consultation je suis":"Je suis";
         ui(test,()->{
           HistoryStore.mode(app,modes[index]);
+          if(messaging){
+            if(index==10){
+              HistoryStore.medicalBrowser(app,"org.mozilla.firefox");
+              if(!"org.mozilla.firefox".equals(HistoryStore.medicalBrowser(app)))
+                throw new AssertionError("messaging_browser");
+            }
+            if(index==8||index==9){
+              // Queue a real prediction for the opposite package before the switch.
+              // Keep the text identical so stale results cannot hide behind a prefix change.
+              check.service.info.packageName=apps[index-1];
+              check.open(TYPE_CLASS_TEXT);check.type(prefix);check.tap("space");
+              java.lang.reflect.Method pending=Typing.class.getDeclaredMethod("computeNext");
+              pending.setAccessible(true);pending.invoke(check.typing);
+            }
+            check.service.info.packageName=apps[index];
+          }
           check.open(TYPE_CLASS_TEXT);
           if(check.typing.history()!=synthetic||HistoryStore.mode(app)!=modes[index])
             throw new AssertionError("adaptive_state");
@@ -206,19 +240,46 @@ final class NextWordCheck {
             boolean correct=(learned[index]?"libre":"en").equals(check.board.suggestions[0]);
             return correct?1:-1;
           });
-          if(result<0)throw new AssertionError("adaptive_top1_"+index);
+          if(result<0)throw new AssertionError(lane+"_top1_"+index);
           if(result==1){matched=true;break;}
           Thread.sleep(25);
         }
-        if(!matched)throw new AssertionError("adaptive_timeout_"+index);
+        if(!matched)throw new AssertionError(lane+"_timeout_"+index);
       }
-      out.putInt("adaptive_editor_checks",modes.length);
-      out.putString("adaptive_editor","PASS");
+      if(messaging){
+        // Message app identification may never override field protections.
+        for(int i=0;i<2;i++){
+          final boolean privateField=i==0;
+          ui(test,()->{
+            check.service.info.packageName="com.whatsapp";
+            check.service.info.imeOptions=privateField
+                ?android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING:0;
+            check.open(privateField?TYPE_CLASS_TEXT:TYPE_CLASS_TEXT|TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            check.type("En consultation je suis");check.tap("space");
+            return null;
+          });
+          Thread.sleep(100);
+          PersonalWords.WORKER.submit(()->{}).get(5,java.util.concurrent.TimeUnit.SECONDS);
+          if(!ui(test,()->check.typing.history().size()==0&&!predicting.getBoolean(check.board)
+              &&check.board.suggestions.length==0))throw new AssertionError("messaging_private_"+i);
+        }
+        out.putString("messaging_protected","PASS");
+        String sms=android.provider.Telephony.Sms.getDefaultSmsPackage(app);
+        if(sms!=null&&!sms.isEmpty()){
+          if(new HistoryStore.EditorRoute().resolve(app,sms)!=NextMode.PRIORITY)
+            throw new AssertionError("messaging_default_sms");
+          out.putString("messaging_default_sms","PASS");
+        }
+        out.putString("messaging_switch","PASS");
+        out.putString("messaging_browser","PASS");
+      }
+      out.putInt(lane+"_editor_checks",modes.length+(messaging?2:0));
+      out.putString(lane+"_editor","PASS");
     }catch(Exception|AssertionError failure){
       // Do not leak editor contents, choices or raw exception messages to instrumentation logs.
       String reason=failure.getMessage();
-      throw new AssertionError(reason!=null&&reason.matches("adaptive_(?:top1|timeout)_[0-6]")
-          ?reason:"adaptive_editor_failed");
+      throw new AssertionError(reason!=null&&reason.matches("(?:adaptive|messaging)_(?:top1|timeout|private)_[0-9]{1,2}")
+          ?reason:messaging?"messaging_editor_failed":"adaptive_editor_failed");
     }finally{
       try{
         if(holder[0]!=null)ui(test,()->{holder[0].service.onWindowHidden();return null;});
@@ -228,11 +289,13 @@ final class NextWordCheck {
         for(int i=0;i<options.length;i++){
           if(present[i])restore.putBoolean(options[i],previous[i]);else restore.remove(options[i]);
         }
-        restore.apply();
+        if(!restore.commit())throw new AssertionError("messaging_restore_keys");
         SharedPreferences.Editor restoreMode=style.edit();
         if(oldMode==null)restoreMode.remove("nextMode");else restoreMode.putString("nextMode",oldMode);
         if(hadFirst)restoreMode.putBoolean("nextFirst",oldFirst);else restoreMode.remove("nextFirst");
-        restoreMode.apply();
+        if(oldBrowser==null)restoreMode.remove("medicalBrowser");else restoreMode.putString("medicalBrowser",oldBrowser);
+        // Wait for disk before instrumentation tears down the isolated process.
+        if(!restoreMode.commit())throw new AssertionError("messaging_restore_mode");
       }
     }
   }

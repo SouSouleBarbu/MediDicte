@@ -103,7 +103,13 @@ public final class LocalCheck extends Instrumentation {
       Context c = getTargetContext();
       if(adaptive!=null){
         try {
-          if("editor".equals(adaptive)) {
+          if("messaging".equals(adaptive)) {
+            try {NextWordCheck.messagingEditor(this,out);}
+            catch(AssertionError e){
+              if(e.getMessage()!=null && e.getMessage().matches("(adaptive|messaging)_[a-z0-9_]+"))out.putString("phase",e.getMessage());
+              throw e;
+            }
+          } else if("editor".equals(adaptive)) {
             try {NextWordCheck.adaptiveEditor(this,out);}
             catch(AssertionError e){
               if(e.getMessage()!=null && e.getMessage().matches("adaptive_[a-z0-9_]+"))out.putString("phase",e.getMessage());

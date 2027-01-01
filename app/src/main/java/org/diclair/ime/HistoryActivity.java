@@ -39,6 +39,7 @@ public final class HistoryActivity extends Activity {
   private TextView notice;
   private RadioGroup modes;
   private TextView modeHint;
+  private Button medicalBrowser;
   private boolean resumed;
 
   @Override protected void onCreate(Bundle state){
@@ -102,6 +103,8 @@ public final class HistoryActivity extends Activity {
     modeHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     modeHint.setBackground(bg(this,PALE,14));pad(modeHint,12,10);
     card.addView(modeHint,MATCH_PARENT,WRAP_CONTENT);
+    medicalBrowser=action("Navigateur médical",false,this::chooseBrowser);
+    card.addView(medicalBrowser,MATCH_PARENT,WRAP_CONTENT);
     syncMode();
     modes.setOnCheckedChangeListener((group,id)->{
       RadioButton selected=group.findViewById(id);
@@ -131,10 +134,28 @@ public final class HistoryActivity extends Activity {
     }
     describeMode(chosen);
   }
+  private void chooseBrowser(){
+    String saved=HistoryStore.medicalBrowser(this);
+    ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+    ids.add("");labels.add("Aucun · détection selon le texte");
+    for(String id:NextRoute.BROWSERS.keySet()){
+      if(!id.equals(saved)&&getPackageManager().getLaunchIntentForPackage(id)==null)continue;
+      ids.add(id);labels.add(NextRoute.BROWSERS.get(id));
+    }
+    new AlertDialog.Builder(this).setTitle("Appliquer le mode prudent à tous les onglets de ce navigateur")
+        .setSingleChoiceItems(labels.toArray(new String[0]),ids.indexOf(saved),(d,i)->{
+          HistoryStore.medicalBrowser(this,ids.get(i));
+          describeMode(HistoryStore.mode(this));
+          d.dismiss();
+        }).setNegativeButton("Annuler",null).show();
+  }
   private void describeMode(NextMode choice){
+    medicalBrowser.setVisibility(choice==NextMode.ADAPTIVE?View.VISIBLE:View.GONE);
+    String browser=NextRoute.BROWSERS.get(HistoryStore.medicalBrowser(this));
+    medicalBrowser.setText(browser==null?"Choisir un navigateur médical":"Navigateur médical · "+browser);
     modeHint.setText(switch(choice){
       case PRUDENT->"Tes habitudes complètent les places libres après les suggestions habituelles du clavier.";
-      case ADAPTIVE->"Tes habitudes passent en premier en français courant. Si le texte semble médical ou si le contexte est incertain, elles complètent les places libres.";
+      case ADAPTIVE->"Dans WhatsApp, Google Messages, Samsung Messages et ton appli SMS par défaut, tes habitudes passent toujours en premier. Ailleurs, le clavier reste prudent si le texte semble médical ou ambigu. Tu peux aussi réserver un navigateur au mode prudent. Tous ses sites seront concernés.";
       case PRIORITY->"Tes habitudes passent en priorité. Certaines suggestions médicales peuvent reculer.";
     });
   }
