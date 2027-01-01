@@ -10,6 +10,7 @@ import android.view.View;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import static android.text.InputType.*;
@@ -156,6 +157,8 @@ final class NextWordCheck {
     SharedPreferences style=app.getSharedPreferences("history-import-v1",0);
     String oldMode=style.getString("nextMode",null);
     String oldBrowser=style.getString("medicalBrowser",null);
+    Set<String> oldApps=messaging?style.getStringSet("medicalApps",null):null;
+    if(oldApps!=null)oldApps=new HashSet<>(oldApps);
     boolean hadFirst=style.contains("nextFirst"),oldFirst=style.getBoolean("nextFirst",false);
     SharedPreferences keys=app.getSharedPreferences("azerty",0);
     String[] options={PREDICT,"ctxPhrase","contacts"};
@@ -176,6 +179,9 @@ final class NextWordCheck {
     HistoryProfile saved=(HistoryProfile)active.get(null);
     NextWordCheck[] holder=new NextWordCheck[1];
     try{
+      // Exercise the built-in list even if this isolated installation had a custom selection.
+      if(oldApps!=null&&!style.edit().remove("medicalApps").commit())
+        throw new AssertionError("messaging_defaults");
       keys.edit().putBoolean(PREDICT,true).putBoolean("ctxPhrase",true).putBoolean("contacts",false).apply();
       active.set(null,synthetic);
       NextWordCheck check=ui(test,()->{
@@ -186,10 +192,14 @@ final class NextWordCheck {
         c.service.info.privateImeOptions=null;c.service.info.imeOptions=0;
         return c;
       });
+      String custom="org.example.cabinet";
       String[] apps={"org.example.notes","com.whatsapp","com.whatsapp.fake","com.whatsapp.w4b",
                      "com.google.android.apps.messaging","com.samsung.android.messaging",
                      "com.whatsapp","com.whatsapp","org.example.notes","com.google.android.apps.messaging",
-                     "org.mozilla.firefox","com.android.chrome"};
+                     "org.mozilla.firefox","com.android.chrome",
+                     "com.mobicrea.vidal","com.jle.urgdegarde2023_2024","com.nhcps.medicode",
+                     "com.esccardio.escpocketguidelines","com.mobicrea.vidal.fake",
+                     custom,custom,custom};
       NextMode[] modes=messaging?new NextMode[apps.length]:new NextMode[]{
           NextMode.PRUDENT,NextMode.PRUDENT,NextMode.PRIORITY,NextMode.PRIORITY,
           NextMode.ADAPTIVE,NextMode.ADAPTIVE,NextMode.ADAPTIVE};
@@ -198,7 +208,8 @@ final class NextWordCheck {
         modes[6]=NextMode.PRUDENT;
       }
       boolean[] medical={false,true,false,true,false,true,false};
-      boolean[] learned=messaging?new boolean[]{false,true,false,true,true,true,false,true,false,true,false,true}
+      boolean[] learned=messaging?new boolean[]{false,true,false,true,true,true,false,true,false,true,false,true,
+                                               false,false,false,false,true,true,false,true}
                                  :new boolean[]{false,false,true,true,true,false,true};
       String lane=messaging?"messaging":"adaptive";
       long limit=SystemClock.elapsedRealtime()+30000;
@@ -208,6 +219,15 @@ final class NextWordCheck {
         ui(test,()->{
           HistoryStore.mode(app,modes[index]);
           if(messaging){
+            // Same app and same text before selection, while selected, and after removal.
+            if(index>=apps.length-2){
+              boolean select=index==apps.length-2;
+              Set<String> selected=new HashSet<>(HistoryStore.medicalApps(app));
+              if(select)selected.add(custom);else selected.remove(custom);
+              HistoryStore.medicalApps(app,selected);
+              if(HistoryStore.medicalApps(app).contains(custom)!=select)
+                throw new AssertionError("messaging_custom_app");
+            }
             if(index==10){
               HistoryStore.medicalBrowser(app,"org.mozilla.firefox");
               if(!"org.mozilla.firefox".equals(HistoryStore.medicalBrowser(app)))
@@ -272,6 +292,8 @@ final class NextWordCheck {
         }
         out.putString("messaging_switch","PASS");
         out.putString("messaging_browser","PASS");
+        out.putString("messaging_medical_apps","PASS");
+        out.putString("messaging_custom_app","PASS");
       }
       out.putInt(lane+"_editor_checks",modes.length+(messaging?2:0));
       out.putString(lane+"_editor","PASS");
@@ -289,13 +311,17 @@ final class NextWordCheck {
         for(int i=0;i<options.length;i++){
           if(present[i])restore.putBoolean(options[i],previous[i]);else restore.remove(options[i]);
         }
-        if(!restore.commit())throw new AssertionError("messaging_restore_keys");
+        boolean restoredKeys=restore.commit();
         SharedPreferences.Editor restoreMode=style.edit();
         if(oldMode==null)restoreMode.remove("nextMode");else restoreMode.putString("nextMode",oldMode);
         if(hadFirst)restoreMode.putBoolean("nextFirst",oldFirst);else restoreMode.remove("nextFirst");
         if(oldBrowser==null)restoreMode.remove("medicalBrowser");else restoreMode.putString("medicalBrowser",oldBrowser);
+        if(messaging){
+          if(oldApps==null)restoreMode.remove("medicalApps");else restoreMode.putStringSet("medicalApps",oldApps);
+        }
         // Wait for disk before instrumentation tears down the isolated process.
         if(!restoreMode.commit())throw new AssertionError("messaging_restore_mode");
+        if(!restoredKeys)throw new AssertionError("messaging_restore_keys");
       }
     }
   }

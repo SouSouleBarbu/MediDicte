@@ -39,7 +39,7 @@ public final class HistoryActivity extends Activity {
   private TextView notice;
   private RadioGroup modes;
   private TextView modeHint;
-  private Button medicalBrowser;
+  private Button medicalBrowser,medicalApps;
   private boolean resumed;
 
   @Override protected void onCreate(Bundle state){
@@ -103,6 +103,12 @@ public final class HistoryActivity extends Activity {
     modeHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     modeHint.setBackground(bg(this,PALE,14));pad(modeHint,12,10);
     card.addView(modeHint,MATCH_PARENT,WRAP_CONTENT);
+    space(card,8);
+    medicalApps=action("Applications médicales",false,()->MedicalAppPicker.show(this,()->{
+      describeMode(HistoryStore.mode(this));
+      message("Applications médicales enregistrées.");
+    }));
+    card.addView(medicalApps,MATCH_PARENT,WRAP_CONTENT);
     medicalBrowser=action("Navigateur médical",false,this::chooseBrowser);
     card.addView(medicalBrowser,MATCH_PARENT,WRAP_CONTENT);
     syncMode();
@@ -150,12 +156,13 @@ public final class HistoryActivity extends Activity {
         }).setNegativeButton("Annuler",null).show();
   }
   private void describeMode(NextMode choice){
+    medicalApps.setVisibility(choice==NextMode.ADAPTIVE?View.VISIBLE:View.GONE);
     medicalBrowser.setVisibility(choice==NextMode.ADAPTIVE?View.VISIBLE:View.GONE);
     String browser=NextRoute.BROWSERS.get(HistoryStore.medicalBrowser(this));
     medicalBrowser.setText(browser==null?"Choisir un navigateur médical":"Navigateur médical · "+browser);
     modeHint.setText(switch(choice){
       case PRUDENT->"Tes habitudes complètent les places libres après les suggestions habituelles du clavier.";
-      case ADAPTIVE->"Dans WhatsApp, Google Messages, Samsung Messages et ton appli SMS par défaut, tes habitudes passent toujours en premier. Ailleurs, le clavier reste prudent si le texte semble médical ou ambigu. Tu peux aussi réserver un navigateur au mode prudent. Tous ses sites seront concernés.";
+      case ADAPTIVE->"Tes habitudes passent en premier dans WhatsApp, Google Messages et les SMS. Le clavier reste prudent dans les applications médicales cochées et dans tous les onglets du navigateur choisi. Ailleurs, il se fie au texte.";
       case PRIORITY->"Tes habitudes passent en priorité. Certaines suggestions médicales peuvent reculer.";
     });
   }

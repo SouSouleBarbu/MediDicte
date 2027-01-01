@@ -69,6 +69,27 @@ final class HistoryStore {
     if(NextMode.PRIORITY.name().equals(saved))return NextMode.PRIORITY;
     return NextMode.PRUDENT;
   }
+  static Set<String> medicalApps(Context c){
+    // SharedPreferences can return its backing set. Neither the picker nor the
+    // prediction worker may mutate it.
+    return Collections.unmodifiableSet(prefs(c).getStringSet("medicalApps",NextRoute.MEDICAL));
+  }
+  static synchronized void medicalApps(Context c,Set<String> selected){
+    if(selected==null)return;
+    Set<String> clean=new HashSet<>();
+    for(String id:selected){
+      if(id==null||id.isEmpty()||id.equals(c.getPackageName())||NextRoute.messaging(id)
+          ||NextRoute.BROWSERS.containsKey(id))continue;
+      clean.add(id);
+    }
+    if(clean.equals(medicalApps(c)))return;
+    SharedPreferences.Editor change=prefs(c).edit();
+    if(clean.equals(NextRoute.MEDICAL))change.remove("medicalApps");
+    else change.putStringSet("medicalApps",clean);
+    change.apply();
+    nextGeneration.incrementAndGet();
+  }
+
   static String medicalBrowser(Context c){
     String name=prefs(c).getString("medicalBrowser","");
     return NextRoute.BROWSERS.containsKey(name)?name:"";
@@ -88,14 +109,13 @@ final class HistoryStore {
       NextMode setting=mode(app);
       if(setting!=NextMode.ADAPTIVE||owner.isEmpty())return setting;
       String browser=medicalBrowser(app);
-      NextMode direct=NextRoute.choose(setting,owner,null,browser);
-      if(direct!=NextMode.ADAPTIVE)return direct;
+      if(NextRoute.messaging(owner))return NextMode.PRIORITY;
       if(!resolved){
         try{smsApp=android.provider.Telephony.Sms.getDefaultSmsPackage(app);}
         catch(RuntimeException unavailable){smsApp=null;}
         resolved=true;
       }
-      return NextRoute.choose(setting,owner,smsApp,browser);
+      return NextRoute.choose(setting,owner,smsApp,browser,medicalApps(app));
     }
   }
   static int modeEpoch(){return nextGeneration.get();}

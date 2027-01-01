@@ -30,6 +30,21 @@ public class NextRouteTest {
     assertFalse(NextRoute.choose(ADAPTIVE,ff,null,ff).prioritize("Je suis "));
     assertTrue(NextRoute.choose(ADAPTIVE,"com.android.chrome",null,ff).prioritize("Je suis "));
   }
+  @Test public void medicalAppsAreExactAndRemovable(){
+    for(String id:NextRoute.MEDICAL) {
+      assertEquals(PRUDENT, NextRoute.choose(ADAPTIVE,id,"",""));
+      assertEquals(ADAPTIVE, NextRoute.choose(ADAPTIVE,id+".fake","",""));
+      assertEquals(ADAPTIVE, NextRoute.choose(ADAPTIVE,id,"","",java.util.Collections.emptySet()));
+      assertEquals(PRIORITY, NextRoute.choose(PRIORITY,id,"",""));
+    }
+  }
+  @Test public void customMedicalAppAndMessages(){
+    java.util.Set<String> ids=new java.util.HashSet<>(java.util.Arrays.asList("org.example.clinic","com.whatsapp","org.test.sms"));
+    assertEquals(PRUDENT,NextRoute.choose(ADAPTIVE,"org.example.clinic","","",ids));
+    assertEquals(ADAPTIVE,NextRoute.choose(ADAPTIVE,"org.example.clinic","",""));
+    assertEquals(PRIORITY,NextRoute.choose(ADAPTIVE,"org.test.sms","org.test.sms","",ids));
+    assertEquals(PRIORITY,NextRoute.choose(ADAPTIVE,"com.whatsapp","","",ids));
+  }
   @Test public void manualModesStayFixed(){
     for(NextMode setting:new NextMode[]{PRUDENT,PRIORITY})
       for(String p:new String[]{"com.whatsapp","org.mozilla.firefox","org.example.notes"})
