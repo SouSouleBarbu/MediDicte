@@ -55,6 +55,23 @@ public class DictationService extends InputMethodService {
   private StringBuilder observation = new StringBuilder();
   private final ArrayList<Integer> editChoices=new ArrayList<>();
   private VoiceEdits.Result preview;
+  private volatile SpeechConfig recognition=SpeechConfig.preset(0);
+  private volatile boolean speechPersonal;
+  private final SpeechAudio acousticMemory=new SpeechAudio();
+  private LinearLayout contextBar;
+  private final Runnable expireSpeech=()->{
+    acousticMemory.reset();
+    if(contextBar!=null)contextBar.setVisibility(View.GONE);
+  };
+  private final ArrayDeque<SpeechQuestion> speechQuestions=new ArrayDeque<>();
+  private static final class SpeechQuestion {
+    final int start;
+    final SpeechPipeline.Result proposal;
+    SpeechQuestion(int at,SpeechPipeline.Result p){start=at;proposal=p;}
+  }
+  private void clearSpeech(){
+    Models.MAIN.removeCallbacks(expireSpeech);expireSpeech.run();
+  }
   private HorizontalScrollView choicesBar;
   private LinearLayout choicesRow;
   private LinearLayout alternatives;
@@ -95,6 +112,7 @@ public class DictationService extends InputMethodService {
         @Override
         public void onReceive(Context context, Intent intent) {
           if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+            clearSpeech();
             closeHistory();
             if(typing!=null)typing.forget();
             discard();
@@ -190,6 +208,14 @@ public class DictationService extends InputMethodService {
     alternatives=row(this);
     alternatives.setVisibility(View.GONE);
     full(panel,alternatives,52);
+    contextBar=row(this);contextBar.setVisibility(View.GONE);
+    flex(contextBar,btn(this,"Même patient",false,v->{
+      if(acousticMemory.allow(target,SystemClock.elapsedRealtime()))detail.setText("Contexte autorisé pour cette dictée courte.");
+      contextBar.setVisibility(View.GONE);
+    }),46,1);
+    space(contextBar,6);
+    flex(contextBar,btn(this,"Nouveau patient",false,v->{clearSpeech();detail.setText("Contexte audio effacé.");}),46,1);
+    panel.addView(contextBar,MATCH_PARENT,WRAP_CONTENT);
     LinearLayout action = row(this);
     secondary =
         btn(
@@ -233,6 +259,7 @@ public class DictationService extends InputMethodService {
   @Override
   public void onStartInput(EditorInfo info, boolean restarting) {
     super.onStartInput(info, restarting);
+    clearSpeech();
     if(!restarting)pastedInField=false;
     discard();
     if(typing!=null){
@@ -271,6 +298,7 @@ public class DictationService extends InputMethodService {
 
   @Override
   public void onFinishInputView(boolean finishing) {
+    clearSpeech();
     active = false;
     closeHistory();
     if(typing!=null)typing.forget();
@@ -280,6 +308,7 @@ public class DictationService extends InputMethodService {
 
   @Override
   public void onFinishInput() {
+    clearSpeech();
     active = false;
     closeHistory();
     if(typing!=null)typing.forget();
@@ -289,6 +318,7 @@ public class DictationService extends InputMethodService {
 
   @Override
   public void onWindowHidden() {
+    clearSpeech();
     windowVisible = false;
     closeHistory();
     opened = false;
@@ -317,6 +347,7 @@ public class DictationService extends InputMethodService {
 
   @Override
   public void onDestroy() {
+    clearSpeech();
     active = false;
     closeHistory();
     if(clipHistory!=null)clipHistory.stop();
@@ -339,6 +370,9 @@ public class DictationService extends InputMethodService {
     spelling=null;
     observation = new StringBuilder();
     preview=null;editChoices.clear();
+    speechQuestions.clear();acousticMemory.cancel();
+    if(contextBar!=null)contextBar.setVisibility(View.GONE);
+    recognition=SpeechConfig.preset(0);speechPersonal=false;
     if(choicesBar!=null){choicesBar.setVisibility(View.GONE);choicesRow.removeAllViews();}
     if(alternatives!=null){alternatives.setVisibility(View.GONE);alternatives.removeAllViews();}
     missing = false;
@@ -571,7 +605,8 @@ public class DictationService extends InputMethodService {
         insertResult(observation.toString());
         break;
       case REVIEW:
-        if(preview!=null&&!preview.pending&&finishRequested){
+        if(!speechQuestions.isEmpty())return;
+        if((preview==null||!preview.pending)&&finishRequested){
           phase=Phase.WAIT;insertResult(observation.toString());
         }
         break;
@@ -633,8 +668,14 @@ public class DictationService extends InputMethodService {
     atStart = start;
     atEnd = end;
     replacement=chosen;
+    recognition=SpeechConfig.read(this);
+    speechPersonal=CorrectionBook.allowed(field.inputType,field.imeOptions)&&
+        (field.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0&&!typing.board.privateMode;
+    if(!speechPersonal||recognition.seconds==0)clearSpeech();
+    boolean offer=speechPersonal&&recognition.seconds>0&&acousticMemory.available(target,SystemClock.elapsedRealtime());
     recordedSamples=0;
     listen(false);
+    if(offer)contextBar.setVisibility(View.VISIBLE);
   }
 
   private void togglePause(){
@@ -808,6 +849,8 @@ public class DictationService extends InputMethodService {
       part.erase();
       return;
     }
+    SpeechConfig config=recognition;
+    boolean personal=speechPersonal;
     pending.incrementAndGet();
     Models.WORKER.execute(
         () -> {
@@ -815,8 +858,21 @@ public class DictationService extends InputMethodService {
             if (id != generation) return;
             Engine engine = Models.engine(getApplicationContext());
             if (id != generation) return;
-            String text = engine.transcribe(part);
-            if (!text.isEmpty()) post(id, () -> appendText(text));
+            SpeechPipeline.Result result;
+            try{
+              result=SpeechPipeline.decode(getApplicationContext(),engine,part,config,personal,acousticMemory);
+            }catch(Exception|OutOfMemoryError issue){
+              if(config.nativeOnly())throw issue;
+              result=new SpeechPipeline.Result(engine.transcribe(part));
+              post(id,()->detail.setText("Décodage de secours · Greedy"));
+            }
+            SpeechPipeline.Result ready=result;
+            if(!ready.text.isEmpty()){
+              synchronized(acousticMemory){
+                if(id==generation&&personal&&config.seconds>0)acousticMemory.collect(part,config.seconds);
+              }
+              post(id,()->appendSpeech(ready));
+            }
           } catch (Exception | OutOfMemoryError | LinkageError error) {
             post(
                 id,
@@ -831,6 +887,11 @@ public class DictationService extends InputMethodService {
         });
   }
 
+  void appendSpeech(SpeechPipeline.Result ready){
+    if(!ready.alternatives.isEmpty())
+      speechQuestions.addFirst(new SpeechQuestion(observation.length()==0?0:observation.length()+1,ready));
+    appendText(ready.text);
+  }
   private void appendText(String text) {
     if (observation.length() != 0) observation.append(' ');
     observation.append(text);
@@ -868,7 +929,9 @@ public class DictationService extends InputMethodService {
   private String personalized(String raw,VoiceEdits.Result result){
     if(typing==null||spelling!=null&&(spelling.uncertain||spelling.count>0)||
         result!=null&&(result.pending||result.applied>0||!result.resolved.isEmpty()))return raw;
-    return typing.adaptDictation(raw);
+    String text=typing.adaptDictation(raw);
+    if(recognition.post==0)return text;
+    return PostProcess.apply(text,recognition.post,typing::protectSpeech);
   }
   private void showTail() {
     String visible=preview!=null?preview.text:spelling!=null?spelling.text:observation.toString();
@@ -942,6 +1005,32 @@ public class DictationService extends InputMethodService {
         && deviceReady();
   }
 
+  private void speechReview(){
+    SpeechQuestion q=speechQuestions.peekFirst();
+    contextBar.setVisibility(View.GONE);
+    displayGuide(false);
+    show(Phase.REVIEW,q.proposal.text,"Vérifie avant insertion · "+speechQuestions.size()+" passage(s)","Choisir");
+    primary.setEnabled(false);
+    choicesRow.removeAllViews();alternatives.removeAllViews();
+    choicesBar.setVisibility(View.VISIBLE);alternatives.setVisibility(View.VISIBLE);
+    for(String candidate:q.proposal.alternatives){
+      Button pick=btn(this,candidate,true,v->resolveSpeech(q,candidate));
+      pick.setTextSize(15);pick.setSingleLine(true);pick.setContentDescription("Utiliser "+candidate);
+      choicesRow.addView(pick,WRAP_CONTENT,dp(this,48));space(choicesRow,6);
+    }
+    choicesBar.scrollTo(0,0);
+    flex(alternatives,btn(this,"Garder la transcription affichée",false,v->resolveSpeech(q,q.proposal.text)),48,1);
+  }
+  private void resolveSpeech(SpeechQuestion q,String selected){
+    if(phase!=Phase.REVIEW||q!=speechQuestions.peekFirst()||!sameEditor(target,generation))return;
+    if(!observation.toString().startsWith(q.proposal.text,q.start)){fail("Passage modifié. Dictée annulée.");return;}
+    observation.replace(q.start,q.start+q.proposal.text.length(),selected);
+    speechQuestions.removeFirst();
+    if(!speechQuestions.isEmpty()){speechReview();return;}
+    preview=transcript(observation.toString());
+    show(Phase.REVIEW,"","Vérifie la transcription.","Insérer");
+    showTail();
+  }
   private void insertResult(String text) {
     long id = generation;
     InputConnection connection = target;
@@ -949,6 +1038,7 @@ public class DictationService extends InputMethodService {
       fail("Champ indisponible. Aucun texte inséré.");
       return;
     }
+    if(!speechQuestions.isEmpty()){speechReview();return;}
     VoiceEdits.Result result=transcript(text);
     if(result==null&&spelling!=null)text=spelling.text;
     if(result!=null){
@@ -983,12 +1073,24 @@ public class DictationService extends InputMethodService {
     if(!sameEditor(connection,id)||chosen!=null&&(mark==null||!chosen.matches(connection))){
       fail("Champ modifié. Aucun texte inséré.");return;
     }
+    int expiry=recognition.expiry;
+    short[] recent=speechPersonal&&recognition.seconds>0?acousticMemory.detach():null;
+    clearSpeech();
     // Consume this session before the editor can synchronously signal a selection change.
     discard();
     reset();
-    if(connection.commitText(inserted, 1)) {
+    boolean wrote=false;
+    try{wrote=connection.commitText(inserted, 1);}
+    finally{if(!wrote&&recent!=null)Arrays.fill(recent,(short)0);}
+    if(wrote) {
       typing.edits.record(connection,mark);
       toBoard();
+      if(recent!=null){
+        if(getCurrentInputConnection()==connection&&active&&windowVisible&&deviceReady()&&voiceField(getCurrentInputEditorInfo())){
+          acousticMemory.remember(connection,recent,SystemClock.elapsedRealtime(),expiry);
+          Models.MAIN.postDelayed(expireSpeech,expiry*1000L);
+        }else Arrays.fill(recent,(short)0);
+      }
       if(getCurrentInputConnection()==connection){
         typing.rememberDictation(insertAt,oldEnd,inserted);
         if(result!=null)typing.rememberVoiceEdits(result.changes);

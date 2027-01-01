@@ -162,6 +162,10 @@ final class Typing implements Azerty.Host {
     return !board.layout.literal()&&field!=null&&!EditorMode.detect(field).literal()&&store.options.getBoolean("on",false)&&
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
+  boolean protectSpeech(String word){
+    WordRules rules=rules();
+    return confidential(word)||rules.blocked(word)||rules.target(word)||!rules.replace(word).equals(word)||PersonalWords.protects(word);
+  }
   String adaptDictation(String raw){
     return voiceLearningAllowed()?VoiceLearning.adapt(service,raw,this::confidential):raw;
   }

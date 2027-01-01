@@ -1,0 +1,10 @@
+MédiDicte · Index lexical des médicaments
+Base de données publique des médicaments, France, ministère chargé de la Santé et ANSM.
+https://base-donnees-publique.medicaments.gouv.fr/telechargement
+Fichiers CIS_bdpm.txt et CIS_COMPO_bdpm.txt, mise à jour des deux fichiers le 30 novembre 2026.
+Licence Ouverte / Etalab 2.0
+https://www.data.gouv.fr/pages/legal/licences/etalab-2-0
+Sélection de chaînes pour la reconnaissance vocale, dédoublonnage des graphies et adaptation de la casse.
+Les initiales S et B distinguent les extraits de substances et de dénominations. Il ne s’agit pas
+d’un répertoire validé des DCI ou des marques. Aucune équivalence ni posologie n’est fournie.
+Les sources publiques ne cautionnent pas ce produit. Contrôler chaque transcription.

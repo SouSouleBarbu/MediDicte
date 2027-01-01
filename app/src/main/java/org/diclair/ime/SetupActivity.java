@@ -81,6 +81,8 @@ public final class SetupActivity extends Activity {
     space(root,6);
     root.addView(label(this,"Retrouve les phrases à dire pour corriger, annuler ou terminer. Pendant la dictée, touche « Commandes ».",14,MUTED,false));
     space(root, 18);
+    Button advanced=btn(this,"Reconnaissance vocale avancée",false,v->startActivity(new Intent(this,SpeechSettingsActivity.class)));
+    advanced.setMinHeight(dp(this,52));root.addView(advanced,MATCH_PARENT,WRAP_CONTENT);space(root,8);
     Button calibration=btn(this,"Ma voix",false,v->startActivity(new Intent(this,VoiceCalibrationActivity.class)));
     calibration.setMinHeight(dp(this,52));
     root.addView(calibration,MATCH_PARENT,WRAP_CONTENT);
@@ -270,6 +272,7 @@ public final class SetupActivity extends Activity {
             v -> credits()),
         50);
     setContentView(scroll);
+    if(b==null&&getIntent().getBooleanExtra("compareSpeech",false))startActivity(new Intent(this,SpeechTrialActivity.class));
   }
 
   private void option(LinearLayout parent,String name,String key,boolean fallback) {
@@ -337,6 +340,12 @@ public final class SetupActivity extends Activity {
       }
     }
     refresh();
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent){
+    super.onNewIntent(intent);
+    if(intent.getBooleanExtra("compareSpeech",false))startActivity(new Intent(this,SpeechTrialActivity.class));
   }
 
   @Override

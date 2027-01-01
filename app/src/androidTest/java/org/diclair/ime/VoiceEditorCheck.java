@@ -135,6 +135,20 @@ final class VoiceEditorCheck {
   }
   private void enabled(Bundle out)throws Exception{
     guideChecks(out);
+    begin();
+    String drug="Le dossier mentionne la venlafaxine.";
+    String heard="Le dossier mentionne l’avant la faxine.";
+    k.appendSpeech(new SpeechPipeline.Result(heard,java.util.Collections.singletonList(drug)));
+    finish();check(reviewing(),"Vérifier le médicament");expect("","Aucune écriture de médicament en attente");
+    ((android.widget.LinearLayout)field("choicesRow").get(k)).getChildAt(0).performClick();
+    expect("","Aucune insertion avant validation finale");
+    check(button("primary").performClick(),"Confirmer le médicament");expect(drug,"Médicament choisi");
+    begin();
+    k.appendSpeech(new SpeechPipeline.Result(heard,java.util.Collections.singletonList(drug)));
+    finish();
+    ((android.widget.LinearLayout)field("alternatives").get(k)).getChildAt(0).performClick();
+    check(button("primary").performClick(),"Garder la dictée d’origine");expect(heard,"Proposition refusée");
+    out.putString("advanced_review","PASS");
     String raw="La toux est grâce.",correct="La toux est grasse.";
     VoiceLearning.reset(k);
     int flags=k.info.imeOptions;

@@ -12,6 +12,16 @@ final class VoiceLearning {
   static boolean enabled(Context c){
     return c.getSharedPreferences("format-dictee",Context.MODE_PRIVATE).getBoolean("voiceLearning",true);
   }
+  static Set<String> learned(Context c){
+    Set<String> words=new HashSet<>();
+    for(Map.Entry<String,?> entry:prefs(c).getAll().entrySet()){
+      if(entry.getKey().startsWith("w.")&&entry.getValue() instanceof String){
+        String value=(String)entry.getValue();
+        if(value.startsWith(THRESHOLD+" ")&&value.length()>2)words.add(value.substring(2));
+      }
+    }
+    return words;
+  }
   static void reset(Context c){
     SharedPreferences p=prefs(c);
     p.edit().clear().putLong("epoch",p.getLong("epoch",0)+1).apply();

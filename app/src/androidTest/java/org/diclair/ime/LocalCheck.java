@@ -16,6 +16,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
   private boolean adaptationOnly,syntheticOnly;
+  private boolean advancedOnly,benchmarkOnly,shortOnly;
   private boolean pauseSpellOnly;
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
@@ -31,6 +32,9 @@ public final class LocalCheck extends Instrumentation {
     touchOnly=b!=null&&"1".equals(b.getString("touchOnly"));
     voiceEditOnly=b!=null&&"1".equals(b.getString("voiceEditOnly"));
     adaptationOnly=b!=null&&"1".equals(b.getString("adaptationOnly"));
+    shortOnly=b!=null&&"1".equals(b.getString("shortOnly"));
+    advancedOnly=b!=null&&"1".equals(b.getString("advancedOnly"));
+    benchmarkOnly=b!=null&&"1".equals(b.getString("benchmarkOnly"));
     syntheticOnly=b!=null&&"1".equals(b.getString("syntheticOnly"));
     pauseSpellOnly=b!=null&&"1".equals(b.getString("pauseSpellOnly"));
     spellingOnly=b!=null&&"1".equals(b.getString("spellingOnly"));
@@ -122,6 +126,29 @@ public final class LocalCheck extends Instrumentation {
       }
       if(spellingOnly){
         try(Engine e=new Engine(Models.dir(c))){VoiceSpellingCheck.run(this,out,e);}
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
+      if(shortOnly){
+        try(Engine e=new Engine(Models.dir(c))){
+          AdvancedLatencyCheck.run(this,out,e);
+          AdvancedCheck.shortWords(this,out,e);
+        }
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
+      if(advancedOnly||benchmarkOnly){
+        try(Engine e=new Engine(Models.dir(c))){
+          if(advancedOnly)AdvancedCheck.checks(this,out,e);
+          if(benchmarkOnly){
+            AdvancedCheck.run(this,out,e);
+            AdvancedLatencyCheck.run(this,out,e);
+          }
+        }
+        if(advancedOnly){
+          AdvancedUiCheck.run(this,out);
+          VoiceEditorCheck.run(this,out);
+        }
         out.putString("result","PASS");
         finish(Activity.RESULT_OK,out);return;
       }
@@ -218,6 +245,7 @@ public final class LocalCheck extends Instrumentation {
           out.putLong("load_ms", SystemClock.elapsedRealtime() - t);
           WordRulesCheck.speech(this,out,e);
           VoiceEditBenchmark.run(this,out,e);
+          AdvancedCheck.checks(this,out,e);
           NaturalCheck.audio(this,out,e);
           CalibrationSpeechCheck.run(this,out,e);
           VoiceSpellingCheck.run(this,out,e);
@@ -253,6 +281,7 @@ public final class LocalCheck extends Instrumentation {
       pauseAndGuide(out);
       voiceEdits(out);
       adaptation(out);
+      AdvancedUiCheck.run(this,out);
       out.putString("result", "PASS");
       finish(Activity.RESULT_OK, out);
     } catch (Throwable e) {
