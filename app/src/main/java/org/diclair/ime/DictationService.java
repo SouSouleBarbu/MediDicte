@@ -214,7 +214,7 @@ public class DictationService extends InputMethodService {
     super.onUpdateSelection(os, oe, ns, ne, cs, ce);
     start = ns;
     end = ne;
-    if(typing!=null)typing.moved(ns,ne);
+    if(typing!=null)typing.moved(ns,ne,os!=ns||oe!=ne,cs>=0&&ce>cs);
     if (target != null && (ns != atStart || ne != atEnd)) {
       discard();
       reset();
@@ -264,6 +264,7 @@ public class DictationService extends InputMethodService {
   private void autoStartOnce() {
     if (!active || !windowVisible || opened || panel == null) return;
     opened = true;
+    if(onBoard&&typing!=null)typing.requestRetap();
     if (!onBoard && phase == Phase.IDLE && target == null) record();
   }
 

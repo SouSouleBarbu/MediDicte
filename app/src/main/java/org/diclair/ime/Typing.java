@@ -161,6 +161,7 @@ final class Typing implements Azerty.Host {
   private EditHistory.Selection drag;
   private EditHistory.Selection pendingPanel;
   void forget(){
+    retapVotes.clear();
     drag=null;pendingPanel=null;
     acceptChoice();session++;resetWord();
     clearVoice();
@@ -192,6 +193,8 @@ final class Typing implements Azerty.Host {
     Models.MAIN.postDelayed(checkpoint,1800);
   }
   void clear(){
+    Models.MAIN.removeCallbacks(retapLater);
+    retap=null;retapOwner=null;
     Models.MAIN.removeCallbacks(suggestLater);
     Models.MAIN.removeCallbacks(predictLater);
     predicting=false;nextContext="";nextOwner=null;accent=null;spelling=null;
@@ -199,8 +202,10 @@ final class Typing implements Azerty.Host {
     choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
   }
-  void moved(int start,int end){
+  void moved(int start,int end,boolean changed,boolean composing){
     if(writing||board.layout.literal())return;
+    boolean own=edits.internalMove(start);
+    if(retap!=null&&(start!=retap.cursor||start!=end||composing))clear();
     if(pendingPanel!=null&&start!=end)showSelection(pendingPanel);
     if(start!=end||(expected!=-1&&start!=expected)){resetWord();clear();}
     else if((predicting||!typed.isEmpty())&&!typedLeft.equals(beforeOrEmpty())){resetWord();clear();}
@@ -208,6 +213,94 @@ final class Typing implements Azerty.Host {
     else if(spelling!=null&&!spelling.left.equals(beforeOrEmpty()))spelling=null;
     else if(!typedTail.isEmpty()&&!beforeOrEmpty().endsWith(typedTail))resetWord();
     refreshCase();
+    if(changed&&!own&&!composing&&start==end&&start>=0&&expected!=start&&drag==null&&!edits.swiping())
+      requestRetap();
+  }
+  private final Runnable retapLater=this::computeRetap;
+  private RetapWord retap;
+  private InputConnection retapOwner;
+  private WordRules retapRules;
+  private final WeakHashMap<Object,RetapVote> retapVotes=new WeakHashMap<>();
+  private static final class RetapVote {
+    final String left,right,raw,choice;
+    final int epoch;
+    RetapVote(RetapWord w,String value,boolean context,int version){
+      left=context?w.left:"";right=context?w.right:"";raw=w.raw;choice=value;epoch=version;
+    }
+    void submit(SharedPreferences prefs,boolean add){
+      PersonalMemory.IO.execute(()->{
+        if(!PersonalMemory.enabled(prefs)||epoch!=NextPreferences.epoch(prefs))return;
+        if(add)RetapMemory.learn(prefs,left,raw,right,choice);
+        else RetapMemory.unlearn(prefs,left,raw,right,choice);
+      });
+    }
+  }
+  private boolean retapAllowed(){
+    return !board.privateMode&&board.getVisibility()==View.VISIBLE&&board.mode==0&&
+        board.prefs.getBoolean("retapWords",true)&&rules()!=WordRules.NONE;
+  }
+  void requestRetap(){
+    if(!retapAllowed()||service.typingConnection()==null||service.cursor()<0)return;
+    Models.MAIN.removeCallbacks(retapLater);
+    Models.MAIN.postDelayed(retapLater,55);
+  }
+  private boolean memoryContext(RetapWord word){
+    if(!contextual()||!store.contextEnabled())return false;
+    for(String s:(word.left+" "+word.right).split("[^\\p{L}\\p{M}]+"))
+      if(confidential(s))return false;
+    return true;
+  }
+  private void computeRetap(){
+    InputConnection ic=service.typingConnection();
+    if(ic==null||!retapAllowed()||drag!=null||edits.swiping()||waiting!=0||service.cursor()<0||
+        predicting||!typed.isEmpty()||!applied.isEmpty())return;
+    RetapWord w=EditHistory.wordAt(ic,service.cursor());
+    if(w==null||ic!=service.typingConnection()||confidential(w.raw))return;
+    String[] remembered=edits.recall(ic,w);
+    WordRules rules=rules();
+    int epoch=NextPreferences.epoch(store.options);
+    boolean personal=canLearn(),withContext=personal&&memoryContext(w);
+    boolean context=contextual(),medical=board.prefs.getBoolean("ctxMedical",true);
+    long id=ticket;
+    Context app=service.getApplicationContext();
+    PersonalWords.WORKER.execute(()->{
+      String[] choices;
+      try{
+        String favorite=personal?RetapMemory.lookup(store.options,withContext?w.left:"",w.raw,withContext?w.right:""):"";
+        choices=RetapCandidates.suggest(app,context?w.left:"",w.raw,context?w.right:"",
+            remembered,favorite,rules,context,medical);
+      }catch(RuntimeException unavailable){return;}
+      if(choices.length==0)return;
+      Models.MAIN.post(()->{
+        if(id!=ticket||ic!=service.typingConnection()||!retapAllowed()||rules!=rules()||
+            service.cursor()!=w.cursor||drag!=null||edits.swiping()||board.pressed!=null||
+            context!=contextual()||medical!=board.prefs.getBoolean("ctxMedical",true)||
+            personal&&(!canLearn()||epoch!=NextPreferences.epoch(store.options))||
+            !w.same(EditHistory.wordAt(ic,w.cursor)))return;
+        retap=w;retapOwner=ic;retapRules=rules;
+        board.setChoices(choices,false);
+      });
+    });
+  }
+  private boolean chooseRetap(InputConnection ic,String choice){
+    RetapWord w=retap;
+    if(w==null||ic!=retapOwner||!retapAllowed()||service.cursor()!=w.cursor||rules()!=retapRules||
+        retapRules.blocked(choice)||WordRules.key(choice).isEmpty())return false;
+    resetWord();acceptChoice();clear();
+    writing=true;
+    try{
+      if(!edits.correctWord(ic,w,choice)||ic!=service.typingConnection())return false;
+      if(confidential(w.raw)||confidential(choice)){service.pastedInField=true;changes.invalidate();}
+      else if(tracking()){
+        changes.edit(w.start,w.end,choice,"suggestion");changes.checkpoint();queue();
+        if(canLearn()&&edits.lastChange()!=null){
+          RetapVote vote=new RetapVote(w,choice,memoryContext(w),NextPreferences.epoch(store.options));
+          retapVotes.put(edits.lastChange(),vote);
+          vote.submit(store.options,true);
+        }
+      }
+      return true;
+    }finally{writing=false;refreshCase();}
   }
   private boolean frenchSpacing(){
     EditorInfo field=service.getCurrentInputEditorInfo();
@@ -352,6 +445,7 @@ final class Typing implements Azerty.Host {
           }
         }
         board.setChoices(displayed,risk||personal);
+        if(mark!=null&&allowNames()&&safeChoices(result))edits.rememberChoices(ic,result[0],result);
         if(eligible&&safeChoices(result)){
           learning=sample;
           learnable=displayed==result?result.clone():Arrays.copyOf(result,2);
@@ -381,6 +475,7 @@ final class Typing implements Azerty.Host {
       afterChoice(ic,newLeft,newRight);return true;
     }
     String prior=applied;
+    String[] originals=board.suggestions.clone();
     PersonalMemory.Sample example=learning;
     String[] choices=learnable;
     EditHistory.Mark mark=edits.before(ic,position,position);
@@ -402,7 +497,11 @@ final class Typing implements Azerty.Host {
       }
       if(!value.isEmpty())afterChoice(ic,newLeft,newRight);
       return true;
-    }finally{ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();}
+    }finally{
+      ic.endBatchEdit();writing=false;edits.record(ic,mark);refreshCase();
+      if(mark!=null&&!word.isEmpty()&&allowNames()&&safeChoices(originals))
+        edits.rememberChoices(ic,word,originals);
+    }
   }
   // Next-word choices append, whereas completions and swipe alternatives replace a word.
   private final Runnable predictLater=this::computeNext;
@@ -832,8 +931,11 @@ final class Typing implements Azerty.Host {
     String prior=applied;
     int pos=service.cursor();
     resetWord();clear();
+    Object previous=undo?edits.lastChange():null;
     boolean ok=undo?edits.undo(ic):redo?edits.redo(ic):edits.action(ic,key,service.rangeFrom(),service.rangeTo());
     if(ok&&modifies){
+      RetapVote vote=undo||redo?retapVotes.get(undo?previous:edits.lastChange()):null;
+      if(vote!=null&&canLearn())vote.submit(store.options,redo);
       if(undo&&!prior.isEmpty()&&pos>=prior.length()&&tracking())
         changes.edit(pos-prior.length(),pos,"","suggestion");
       clearVoice();changes.invalidate();refreshCase();
@@ -963,7 +1065,9 @@ final class Typing implements Azerty.Host {
       int k=value.charAt(6)-'0';
       if(k<board.suggestions.length){
         String chosen=board.suggestions[k];
-        if(!(predicting?chooseNext(ic,chosen):typed.isEmpty()?replace(ic,chosen):chooseTyped(ic,chosen))){clear();board.notice("Curseur déplacé");}
+        boolean ok=retap!=null?chooseRetap(ic,chosen):predicting?chooseNext(ic,chosen):
+            typed.isEmpty()?replace(ic,chosen):chooseTyped(ic,chosen);
+        if(!ok){clear();board.notice("Curseur déplacé");}
       }
       return;
     }

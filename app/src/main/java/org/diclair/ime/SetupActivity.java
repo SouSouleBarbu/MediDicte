@@ -94,6 +94,8 @@ public final class SetupActivity extends Activity {
     controls.addView(label(this,"À l’espace ou à la ponctuation, accorde le dernier mot avec les mots précédents. « Les patient » devient « les patients ». Retour arrière annule la correction.",13,MUTED,false));
     option(controls,"Suggestions à la frappe","typedSuggestions",true);
     controls.addView(label(this,"Touche une suggestion pour la choisir. Maintiens le doigt dessus pour la masquer, l’oublier ou choisir un remplacement.",13,MUTED,false));
+    option(controls,"Corriger un mot au toucher","retapWords",true);
+    controls.addView(label(this,"Touche un mot déjà écrit, puis choisis une proposition pour remplacer ce mot. Le bandeau tient compte de la phrase et peut retrouver les choix d’un glissement récent. Annuler restaure le mot d’origine.",13,MUTED,false));
     space(controls,8);
     full(controls,btn(this,"Dictionnaire personnel",false,v->startActivity(new Intent(this,WordsActivity.class))),46);
     space(controls,8);

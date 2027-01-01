@@ -18,6 +18,7 @@ final class EditHistory {
   private InputConnection owner;
   private int generation;
   private boolean extend;
+  private int committedCursor=-1;
   private Frame swipe;
   private int swipeStart,swipeEnd;
   private boolean swipeArmed;
@@ -94,12 +95,15 @@ final class EditHistory {
   private static final class Step {
     final Frame before,after;
     final int start,tail;
+    int proposedAt=-1;
+    String[] proposals;
     Step(Frame before,Frame after,int start,int tail){
       this.before=before;this.after=after;this.start=start;this.tail=tail;
     }
   }
 
   void reset(){
+    committedCursor=-1;
     generation++;past.clear();future.clear();owner=null;swipe=null;extend=false;swipeArmed=false;
   }
   private void bind(InputConnection ic){
@@ -151,15 +155,19 @@ final class EditHistory {
     return new Mark(state,generation);
   }
   void record(InputConnection ic,Mark mark){
+    if(mark!=null)record(ic,mark,mark.state.hi);
+  }
+  private void record(InputConnection ic,Mark mark,int changedEnd){
     if(mark==null||mark.generation!=generation||owner!=ic)return;
     Frame a=mark.state,b=read(ic);
     if(b==null){reset();return;}
     if(a.text.equals(b.text))return;
-    // All operations change the current selection or text immediately to its left.
+    committedCursor=b.lo==b.hi?b.hi:-1;
+    // A word selected from the toolbar can extend beyond the original caret.
     // Refuse to memorize arbitrary editor-side replacements elsewhere in the field.
-    int tail=a.text.length()-a.hi;
+    int tail=a.text.length()-changedEnd;
     int end=b.text.length()-tail;
-    if(!boundary(b.text,end)||!a.text.regionMatches(a.hi,b.text,end,tail)){
+    if(!boundary(b.text,end)||!a.text.regionMatches(changedEnd,b.text,end,tail)){
       reset();return;
     }
     int p=0,limit=Math.min(a.lo,end);
@@ -172,6 +180,52 @@ final class EditHistory {
     extend=false;
   }
 
+  boolean internalMove(int cursor){
+    boolean result=cursor>=0&&cursor==committedCursor;
+    committedCursor=-1;return result;
+  }
+  Object lastChange(){return past.peekLast();}
+  static RetapWord wordAt(InputConnection ic,int pos){
+    Frame f=read(ic);
+    return f==null||!f.range(pos,pos)?null:RetapWord.at(f.text,pos);
+  }
+  boolean correctWord(InputConnection ic,RetapWord word,String replacement){
+    if(ic==null||swipe!=null||word==null||replacement.isEmpty()||replacement.equals(word.raw))return false;
+    bind(ic);
+    Frame f=read(ic);
+    if(f==null||!f.range(word.cursor,word.cursor)||!word.same(RetapWord.at(f.text,f.head)))return false;
+    String expected=f.text.substring(0,word.start)+replacement+f.text.substring(word.end);
+    if(expected.length()>LIMIT)return false;
+    int cursor=word.start+replacement.length();
+    Mark m=new Mark(f,generation);
+    if(!apply(ic,f,word.start,word.end,replacement,cursor,cursor,expected))return false;
+    record(ic,m,word.end);
+    return true;
+  }
+  // Keep the original alternatives only as long as their undo step is alive.
+  void rememberChoices(InputConnection ic,String word,String[] choices){
+    Step step=past.peekLast();
+    if(step==null||owner!=ic||choices==null||choices.length==0)return;
+    Frame f=step.after;
+    int start=f.head-word.length();
+    if(start<0||f.head!=f.anchor||f.head!=f.text.length()-step.tail||
+        !f.text.regionMatches(start,word,0,word.length()))return;
+    step.proposedAt=start;step.proposals=choices.clone();
+  }
+  String[] recall(InputConnection ic,RetapWord word){
+    if(ic!=owner||past.isEmpty())return new String[0];
+    int start=word.start,end=word.end;
+    for(java.util.Iterator<Step> it=past.descendingIterator();it.hasNext();){
+      Step op=it.next();
+      if(end>op.after.text.length()||!op.after.text.regionMatches(start,word.raw,0,end-start))break;
+      if(op.proposals!=null&&op.proposedAt==start&&op.after.head==end)return op.proposals.clone();
+      if(op.start>=end)continue;
+      if(op.after.text.length()-op.tail>start)break;
+      int delta=op.before.text.length()-op.after.text.length();
+      start+=delta;end+=delta;
+    }
+    return new String[0];
+  }
   boolean undo(InputConnection ic){return replay(ic,false);}
   boolean redo(InputConnection ic){return replay(ic,true);}
   private boolean replay(InputConnection ic,boolean redo){
@@ -189,6 +243,7 @@ final class EditHistory {
     if(serial!=generation||owner!=ic)return false;
     if(!success){reset();return false;}
     source.removeLast();target.addLast(op);extend=false;
+    committedCursor=dest.lo==dest.hi?dest.hi:-1;
     return true;
   }
 

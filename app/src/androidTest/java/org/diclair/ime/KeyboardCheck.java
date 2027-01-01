@@ -376,7 +376,7 @@ final class KeyboardCheck extends DictationService {
     result.putString("navigation_insets","PASS");
   }
 
-  private void capture(Instrumentation test, String name) throws Exception {
+  void capture(Instrumentation test, String name) throws Exception {
     int width = getResources().getDisplayMetrics().widthPixels;
     root.measure(
         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),

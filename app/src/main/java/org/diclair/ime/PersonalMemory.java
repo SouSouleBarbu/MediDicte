@@ -25,11 +25,11 @@ final class PersonalMemory {
   static int epoch(SharedPreferences p){return p.getInt(EPOCH,0);}
   static synchronized void setting(SharedPreferences p,boolean on){
     p.edit().putBoolean(ENABLED,on).putInt(EPOCH,epoch(p)+1).apply();
-    loaded=-1;model=null;NextPreferences.forgetCache();
+    loaded=-1;model=null;NextPreferences.forgetCache();RetapMemory.forgetCache();
     if(on)prepare(p);
   }
   static synchronized void reset(SharedPreferences p){
-    NextPreferences.clear(p.edit()).remove(DATA).remove(ERROR).remove(COUNT).putInt(EPOCH,epoch(p)+1).apply();
+    RetapMemory.clear(NextPreferences.clear(p.edit())).remove(DATA).remove(ERROR).remove(COUNT).putInt(EPOCH,epoch(p)+1).apply();
     loaded=-1;model=null;
     IO.execute(()->{
       try{
@@ -56,13 +56,13 @@ final class PersonalMemory {
           else change.putString(DATA,seal(next.encode(),AAD)).putInt(COUNT,next.size());
           change.remove(ERROR);
         }
-        int removed=gestures+NextPreferences.stageForget(p,target,change);
+        int removed=gestures+NextPreferences.stageForget(p,target,change)+RetapMemory.stageForget(p,target,change);
         synchronized(PersonalMemory.class){
           if(epoch(p)!=version)throw new java.io.IOException();
           if(!change.putInt(EPOCH,version+1).commit())throw new java.io.IOException();
           model=enabled(p)?next:null;
           loaded=model==null?-1:version+1;
-          NextPreferences.forgetCache();
+          NextPreferences.forgetCache();RetapMemory.forgetCache();
           NextPreferences.prepare(p);
         }
         // Deliver success only after any next-word cache refresh queued above.
@@ -80,7 +80,7 @@ final class PersonalMemory {
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
     return g.generateKey();
   }
-  // Both independent payloads use the device key, each with its own authenticated type.
+  // Independent payloads use the device key, each with its own authenticated type.
   static String seal(byte[] bytes,byte[] aad)throws Exception{
     try{return Base64.encodeToString(Journal.encrypt(secret(true),bytes,aad),Base64.NO_WRAP);}
     finally{Arrays.fill(bytes,(byte)0);}

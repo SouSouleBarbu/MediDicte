@@ -13,6 +13,7 @@ import java.util.*;
 /** Isolated test APK. Only uses packaged fixtures. */
 public final class LocalCheck extends Instrumentation {
   private boolean contexts, speechOnly, ruleForm, selectionOnly;
+  private boolean retapOnly,touchOnly;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
@@ -20,6 +21,8 @@ public final class LocalCheck extends Instrumentation {
     speechOnly=b!=null&&"1".equals(b.getString("rulesVoice"));
     ruleForm=b!=null&&"1".equals(b.getString("rulesForm"));
     selectionOnly=b!=null&&"1".equals(b.getString("selectionOnly"));
+    retapOnly=b!=null&&"1".equals(b.getString("retapOnly"));
+    touchOnly=b!=null&&"1".equals(b.getString("touchOnly"));
     start();
   }
 
@@ -63,6 +66,10 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(touchOnly){
+        SelectionCheck.touchWord(this,out);
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(ruleForm){
         WordRulesCheck.form(this,out);
         finish(Activity.RESULT_OK,out);return;
@@ -76,6 +83,11 @@ public final class LocalCheck extends Instrumentation {
       if (!Models.ready(c)) {
         try(InputStream input=c.getAssets().open(Models.BUNDLE)) {Models.install(c,input);}
         if(!Models.ready(c))throw new IOException("Incomplete import");
+      }
+      if(retapOnly){
+        retap(out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
       }
       if(selectionOnly){
         SelectionCheck.run(this,out);
@@ -119,6 +131,7 @@ public final class LocalCheck extends Instrumentation {
       PersonalCheck.run(this,out);
       NextPreferencesCheck.run(this,out);
       ForgetCheck.run(this,out);
+      retap(out);
       boolean enabled = false;
       for (InputMethodInfo i :
           c.getSystemService(InputMethodManager.class).getEnabledInputMethodList())
@@ -173,6 +186,11 @@ public final class LocalCheck extends Instrumentation {
       out.putString("error", android.util.Log.getStackTraceString(e));
       finish(Activity.RESULT_CANCELED, out);
     }
+  }
+  private void retap(Bundle out)throws Exception{
+    RetapBenchmark.run(this,out);
+    RetapMemoryCheck.run(this,out);
+    RetapEditorCheck.run(this,out);
   }
   private void selectionSpeech(Bundle out)throws Exception{
     try(InputStream in=getContext().getAssets().open("ruleSpeech/phrase1.pcm");

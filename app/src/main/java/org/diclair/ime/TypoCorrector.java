@@ -134,6 +134,60 @@ final class TypoCorrector {
     if(x<0||y<0)return false;
     return Math.abs(x/10-y/10)<=1&&Math.abs(x%10+(x>=20?1:0)-y%10-(y>=20?1:0))<=1;
   }
+  // Read-only lookup for explicit, user-initiated corrections. This search has
+  // its own thresholds and never feeds back into the automatic correction path.
+  interface Alternative {
+    void accept(String word,int evidence,int frequency,boolean clinical);
+  }
+  private void offer(char[] letters,int n,int evidence,Alternative sink){
+    if(n<3||n>MAX)return;
+    int i=lookup(letters,n);
+    if(locations[i]==0||(flags[i]&BLOCK)!=0)return;
+    sink.accept(form(i),evidence,flags[i]&255,(flags[i]&CLINICAL)!=0);
+  }
+  void spelling(String lower,int evidence,Alternative sink){
+    char[] letters=new char[MAX+1];
+    int n=key(lower,0,lower.length(),letters);
+    if(n>0)offer(letters,n,evidence,sink);
+  }
+  boolean knownSpelling(String lower){
+    char[] letters=new char[MAX+1];
+    int n=key(lower,0,lower.length(),letters);
+    return n>=3&&n<=MAX&&locations[lookup(letters,n)]!=0;
+  }
+  void neighbours(String lower,Alternative sink){
+    char[] w=new char[MAX+1];
+    int n=key(lower,0,lower.length(),w);
+    if(n<3||n>MAX)return;
+    int source=lookup(w,n);
+    if((flags[source]&BLOCK)!=0)return;
+    offer(w,n,200,sink); // Same folded spelling, including missing accents.
+    for(int i=0;i<n;i++){
+      char old=w[i];
+      if(i+1<n&&old!=w[i+1]){
+        w[i]=w[i+1];w[i+1]=old;
+        offer(w,n,110,sink);
+        w[i+1]=w[i];w[i]=old;
+      }
+      if(n>3){
+        boolean repeat=i>0&&w[i-1]==old||i+1<n&&w[i+1]==old;
+        System.arraycopy(w,i+1,w,i,n-i-1);
+        offer(w,n-1,repeat?105:45,sink);
+        System.arraycopy(w,i,w,i+1,n-i-1);
+      }
+      for(char x='a';x<='z';x++)if(x!=old){
+        w[i]=x;
+        offer(w,n,adjacent(old,x)?65:15,sink);
+      }
+      w[i]=old;
+    }
+    if(n<MAX)for(int i=n;i>=0;i--){
+      for(char x='a';x<='z';x++){
+        w[i]=x;offer(w,n+1,60,sink);
+      }
+      if(i>0)w[i]=w[i-1];
+    }
+  }
   private final class Search {
     final String[] predicted;
     final int length;

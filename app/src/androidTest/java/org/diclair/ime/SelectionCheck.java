@@ -282,6 +282,56 @@ final class SelectionCheck extends DictationService {
     out.putString("selection_gesture_checks",Integer.toString(checks));
     out.putString("selection_gesture","PASS");
   }
+  private static <T> T onUi(Instrumentation test,java.util.concurrent.Callable<T> action)throws Exception{
+    FutureTask<T> call=new FutureTask<>(action);test.runOnMainSync(call);return call.get();
+  }
+  private static void press(View view,float x,float y){
+    long t=SystemClock.uptimeMillis();
+    for(int action:new int[]{ACTION_DOWN,ACTION_UP}){
+      MotionEvent ev=MotionEvent.obtain(t,t+45*action,action,x,y,0);
+      ev.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+      try{view.dispatchTouchEvent(ev);}finally{ev.recycle();}
+    }
+  }
+  // The actual TextView determines the caret from the touch, as it does in a client app.
+  // Only the OS selection notification is forwarded manually to this off-screen IME.
+  static void touchWord(Instrumentation test,Bundle out)throws Exception{
+    SelectionCheck s=onUi(test,()->new SelectionCheck(test.getTargetContext()));
+    try{
+      for(String[] row:new String[][]{
+          {"Je vais ","a"," Paris.","à"},
+          {"Le patient a une ","voie"," rauque.","voix"},
+          {"Douleur ","thoracik"," depuis hier.","thoracique"}}){
+        String input=row[0]+row[1]+row[2];
+        onUi(test,()->{
+          s.editor.setShowSoftInputOnFocus(false);
+          s.open(input,input.length());
+          s.editor.setFocusableInTouchMode(true);s.editor.requestFocus();
+          android.text.Layout lines=s.editor.getLayout();
+          int position=row[0].length()+row[1].length()/2;
+          int line=lines.getLineForOffset(position);
+          float x=lines.getPrimaryHorizontal(position)+1;
+          float y=(lines.getLineTop(line)+lines.getLineBottom(line))/2f;
+          press(s.editor,x,y);s.sync();
+          if(s.anchor!=s.head||s.anchor<row[0].length()||s.anchor>row[0].length()+row[1].length())
+            throw new AssertionError("Position du toucher "+s.anchor+" pour "+row[1]);
+          return null;
+        });
+        long end=SystemClock.uptimeMillis()+3500;
+        while(onUi(test,()->s.board.suggestions.length==0)&&SystemClock.uptimeMillis()<end)Thread.sleep(24);
+        onUi(test,()->{
+          int count=s.board.suggestions.length;
+          if(count==0||!s.board.suggestions[0].equals(row[3])||!input.contentEquals(s.editor.getText()))
+            throw new AssertionError("Propositions après toucher "+row[1]+" "+java.util.Arrays.toString(s.board.suggestions));
+          press(s.board,(120+408f/count)*s.board.sx,64*s.board.sy);s.sync();
+          if(!(row[0]+row[3]+row[2]).contentEquals(s.editor.getText()))
+            throw new AssertionError("Correction sur EditText "+row[1]);
+          return null;
+        });
+      }
+      out.putString("retap_touch","PASS");
+    }finally{test.runOnMainSync(s::onWindowHidden);}
+  }
   static void run(Instrumentation test,Bundle out)throws Exception{
     FutureTask<Void> task=new FutureTask<>(()->{
       SelectionCheck service=new SelectionCheck(test.getTargetContext());
