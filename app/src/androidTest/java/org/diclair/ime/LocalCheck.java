@@ -21,6 +21,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
   private boolean guideOnly,openingOnly,liveOpening;
+  private String history;
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
@@ -44,13 +45,15 @@ public final class LocalCheck extends Instrumentation {
     extra05=b!=null&&"extra05".equals(b.getString("voiceReplay"));
     restart05=b!=null&&"restart05".equals(b.getString("voiceReplay"));
     refusals05=b!=null&&"refusals05".equals(b.getString("voiceReplay"));
-    voiceReplay=refusals05||extra05||restart05||autoUi05||bench05||eval04||decode04||longRun||ablation||voicePrepare||voiceVariants||(b!=null&&"1".equals(b.getString("voiceReplay")));
+    history=b==null?null:b.getString("history");
+    voiceReplay=history!=null||refusals05||extra05||restart05||autoUi05||bench05||eval04||decode04||longRun||ablation||voicePrepare||voiceVariants||(b!=null&&"1".equals(b.getString("voiceReplay")));
     advancedOnly=b!=null&&"1".equals(b.getString("advancedOnly"));
     benchmarkOnly=b!=null&&"1".equals(b.getString("benchmarkOnly"));
     syntheticOnly=b!=null&&"1".equals(b.getString("syntheticOnly"));
     pauseSpellOnly=b!=null&&"1".equals(b.getString("pauseSpellOnly"));
     spellingOnly=b!=null&&"1".equals(b.getString("spellingOnly"));
     voiceStepsOnly=b!=null&&"1".equals(b.getString("voiceStepsOnly"));
+
     liveOpening=b!=null&&"1".equals(b.getString("liveOpening"));
     openingOnly=b!=null&&"1".equals(b.getString("openingOnly"));
     guideOnly=b!=null&&"1".equals(b.getString("guideOnly"));
@@ -109,7 +112,7 @@ public final class LocalCheck extends Instrumentation {
       }
       if(voiceReplay){
         try{
-          if(refusals05)AutoSpeechUiCheck.refusals(this,out);else if(extra05||restart05)AutoSpeechUiCheck.extra(this,out,restart05);else if(autoUi05)AutoSpeechUiCheck.run(this,out);else if(bench05)AutoSpeechUiCheck.bench(this,out);else if(decode04)AudioOnly04.run(this,out);else if(eval04)PhoneticTest04.run(this,out);else if(longRun)LongReplay03.run(this,out);else if(ablation)VoiceAblationCheck.run(this,out);else if(voicePrepare)TrialReplay.prepare(this,out);else TrialReplay.run(this,out,voiceVariants);
+          if(history!=null)HistoryCheck.run(this,out,history);else if(refusals05)AutoSpeechUiCheck.refusals(this,out);else if(extra05||restart05)AutoSpeechUiCheck.extra(this,out,restart05);else if(autoUi05)AutoSpeechUiCheck.run(this,out);else if(bench05)AutoSpeechUiCheck.bench(this,out);else if(decode04)AudioOnly04.run(this,out);else if(eval04)PhoneticTest04.run(this,out);else if(longRun)LongReplay03.run(this,out);else if(ablation)VoiceAblationCheck.run(this,out);else if(voicePrepare)TrialReplay.prepare(this,out);else TrialReplay.run(this,out,voiceVariants);
           out.putString("result","PASS");
           finish(Activity.RESULT_OK,out);
         }catch(Exception|LinkageError|OutOfMemoryError|AssertionError ignored){

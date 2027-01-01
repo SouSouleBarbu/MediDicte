@@ -83,6 +83,10 @@ public final class SetupActivity extends Activity {
     space(root, 18);
     Button advanced=btn(this,"Reconnaissance vocale avancée",false,v->startActivity(new Intent(this,SpeechSettingsActivity.class)));
     advanced.setMinHeight(dp(this,52));root.addView(advanced,MATCH_PARENT,WRAP_CONTENT);space(root,8);
+    Button style=btn(this,"Mon style d’écriture",false,v->startActivity(new Intent(this,HistoryActivity.class)));
+    style.setMinHeight(dp(this,52));root.addView(style,MATCH_PARENT,WRAP_CONTENT);space(root,6);
+    root.addView(label(this,"Apprends au clavier tes habitudes à partir de tes envois Gmail et WhatsApp.",14,MUTED,false));
+    space(root,14);
     Button calibration=btn(this,"Ma voix",false,v->startActivity(new Intent(this,VoiceCalibrationActivity.class)));
     calibration.setMinHeight(dp(this,52));
     root.addView(calibration,MATCH_PARENT,WRAP_CONTENT);

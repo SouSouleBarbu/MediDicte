@@ -1,6 +1,6 @@
-# MédiDicte 0.6.13
+# MédiDicte 0.6.14
 
-Choisir le clavier ou la dictée à l’ouverture.
+Importer localement les messages envoyés pour personnaliser les suggestions.
 
 Cet instantané correspond à la variante générique Android ARM64. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

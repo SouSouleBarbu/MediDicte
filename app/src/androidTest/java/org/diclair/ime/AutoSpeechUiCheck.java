@@ -32,6 +32,21 @@ final class AutoSpeechUiCheck {
     k=new KeyboardCheck(test.getTargetContext());
   }
 
+  // Narrow interface for paired replays. KeyboardCheck uses a private, off-screen editor.
+  static AutoSpeechUiCheck replayEditor(Instrumentation test)throws Exception{
+    check("org.diclair.ime.verification".equals(test.getTargetContext().getPackageName()),"package");
+    return ui(test,()->new AutoSpeechUiCheck(test));
+  }
+  String insertForReplay(String transcript)throws Exception{
+    dictate(transcript,true);
+    return ui(test,()->{
+      String text=k.editor.getEditable().toString();
+      check(text.startsWith(PREFIX)&&text.length()>PREFIX.length(),"insert");
+      return text.substring(PREFIX.length());
+    });
+  }
+  void closeReplay(){test.runOnMainSync(k::onWindowHidden);}
+
   private static <T> T ui(Instrumentation test,Callable<T> code)throws Exception {
     FutureTask<T> t=new FutureTask<>(code);test.runOnMainSync(t);return t.get();
   }

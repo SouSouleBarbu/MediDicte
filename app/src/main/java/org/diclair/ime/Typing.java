@@ -23,6 +23,16 @@ final class Typing implements Azerty.Host {
         (localDemo(f)||(f.imeOptions&(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))==0
         &&(f.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0);
   }
+  HistoryProfile history(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    if(field==null||board.privateMode||board.layout.literal()||!allowNames()||localDemo(field)||
+        service.pastedInField||!service.deviceReady()||!CorrectionBook.allowed(field.inputType,field.imeOptions))
+      return HistoryProfile.empty();
+    int v=field.inputType&android.text.InputType.TYPE_MASK_VARIATION;
+    if(v==android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME||v==android.text.InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS)
+      return HistoryProfile.empty();
+    return HistoryStore.current();
+  }
   private boolean nameCase(){
     return allowNames()&&board.prefs.getBoolean("nameCaps",true);
   }
@@ -504,6 +514,12 @@ final class Typing implements Azerty.Host {
         personal=sorted!=result;
         result=sorted;
       }
+      if(!personal&&source.isEmpty()&&safeChoices(result)){
+        HistoryProfile profile=history();
+        String[] sorted=profile.rerank(result,contextual()?left:"");
+        personal=sorted!=result;
+        result=sorted;
+      }
       for(int i=0;i<result.length;i++){
         result[i]=SentenceCase.word(result[i],mode,automatic);
         if(implicitName)result[i]=NameSuggestions.capitalized(result[i],left,ContactNames.current(service),ContactNames.given(service));
@@ -657,17 +673,18 @@ final class Typing implements Azerty.Host {
     long now=ticket;
     int epoch=NextPreferences.epoch(store.options);
     boolean personal=preferChoices(context);
+    HistoryProfile history=history();
     Context app=service.getApplicationContext();
     PersonalWords.WORKER.execute(()->{
       String[] words;
       try{
         Predictions.prepare(app);
         List<String> favorites=personal?NextPreferences.favorites(store.options,context):Collections.emptyList();
-        words=Predictions.model().predict(left,"",favorites);
+        words=Predictions.model().predict(left,"",history.favorites(context,favorites));
       }catch(RuntimeException ignored){return;}
       if(words.length==0)return;
       Models.MAIN.post(()->{
-        if(now!=ticket||ic!=service.typingConnection()||!nextOn()||board.getVisibility()!=View.VISIBLE||
+        if(history!=history()||now!=ticket||ic!=service.typingConnection()||!nextOn()||board.getVisibility()!=View.VISIBLE||
            !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))||
            personal&&epoch!=NextPreferences.epoch(store.options))return;
         String[] displayed=rules().suggestions(words);
@@ -948,6 +965,7 @@ final class Typing implements Azerty.Host {
     boolean withNext=nextOn()&&!context.isEmpty();
     String key=withNext?NextWords.context(context):"";
     boolean personal=withNext&&preferChoices(key);
+    HistoryProfile history=history();
     Context app=service.getApplicationContext();
     long now=ticket;
     PersonalWords.WORKER.execute(()->{
@@ -958,13 +976,14 @@ final class Typing implements Azerty.Host {
         if(withNext&&!key.isEmpty()){
           Predictions.prepare(app);
           List<String> favorites=personal?NextPreferences.favorites(store.options,key):Collections.emptyList();
-          String[] likely=Predictions.model().predict(context,word,favorites);
+          String[] likely=Predictions.model().predict(context,word,history.favorites(key,favorites));
           base=Predictions.merge(base,likely,word,dictionary);
         }
         choices=names?NameSuggestions.merge(base,context,word,ContactNames.current(app),ContactNames.given(app)):base;
       }catch(RuntimeException ignored){return;}
       if(choices==null)return;
       Models.MAIN.post(()->{
+        if(history!=history())return;
         if(now!=ticket||ic!=service.typingConnection()||board.getVisibility()!=View.VISIBLE||
            !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0)))return;
         if(contacts&&(revision!=ContactNames.revision()||!ContactNames.enabled(app)))return;

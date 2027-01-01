@@ -134,6 +134,7 @@ public class DictationService extends InputMethodService {
     clipHistory.start();
     ContactNames.start(this);
     Models.ensureBundle(this);
+    HistoryStore.prepare(this);
     IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
     if (Build.VERSION.SDK_INT >= 33)
       registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -1108,6 +1109,8 @@ public class DictationService extends InputMethodService {
     final String original=inserted;
     if(eligible){
       detail.setText("Vérification de la dictée…");
+      HistoryProfile history=typing.history();
+      int historyEpoch=HistoryStore.epoch();
       Context app=getApplicationContext();
       Models.WORKER.execute(()->{
         if(generation!=id)return;
@@ -1115,7 +1118,7 @@ public class DictationService extends InputMethodService {
         try{
           PersonalWords.words(app);
           if(autoSpeech==null)autoSpeech=new AutoSpeech(app);
-          suggestion=autoSpeech.apply(original,(a,b)->SpeechFeedback.rejected(app,a,b));
+          suggestion=autoSpeech.apply(original,(a,b)->SpeechFeedback.rejected(app,a,b),history);
         }catch(RuntimeException|OutOfMemoryError|LinkageError failure){
           // A missing or unreadable optional index cannot prevent the original insertion.
         }
@@ -1125,7 +1128,8 @@ public class DictationService extends InputMethodService {
               !typing.edits.canInsertVoice(connection,mark,insertAt,oldEnd,original.length())){
             fail("Champ modifié. Aucun texte inséré.");return;
           }
-          AutoSpeech.Result plan=ready!=null&&typing.speechPermitted()?filterVoice(original,ready):null;
+          AutoSpeech.Result plan=ready!=null&&typing.speechPermitted()&&historyEpoch==HistoryStore.epoch()
+              ?filterVoice(original,ready):null;
           if(plan!=null&&!typing.edits.canInsertVoice(connection,mark,insertAt,oldEnd,plan.text.length())){
             fail("Champ modifié. Aucun texte inséré.");return;
           }

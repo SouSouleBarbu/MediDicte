@@ -120,6 +120,9 @@ final class AutoSpeech {
   }
 
   Result apply(String raw,BiPredicate<String,String> rejected){
+    return apply(raw,rejected,HistoryProfile.empty());
+  }
+  Result apply(String raw,BiPredicate<String,String> rejected,HistoryProfile history){
     if(raw==null||raw.isEmpty()||raw.length()>32768||raw.contains("@")||raw.contains("://"))
       return new Result(raw,Collections.emptyList(),Collections.emptyList());
     List<SpanPhonetics04.Pick> options=engine.propose(raw,true,true);
@@ -136,8 +139,22 @@ final class AutoSpeech {
       int level=level(raw,p,ambiguous);
       if(level==0)continue;
       String from=raw.substring(p.a,p.b);
-      if(level>REVIEW&&rejected!=null&&rejected.test(from,p.to))level=REVIEW;
+      if(level>REVIEW&&(history.preserve(from,p.to)||rejected!=null&&rejected.test(from,p.to)))level=REVIEW;
       selected.add(new Edit(from,p.to,p.a,p.b,level));
+    }
+    // The local profile never promotes an uncertain phonetic edit. It can
+    // restore an accent inside a recurrent phrase, under the same undo policy.
+    if(history.size()!=0){
+      Matcher m=SpanPhonetics04.WORD.matcher(raw);
+      while(m.find()){
+        int a=m.start(),b=m.end();
+        if(a==0||b-a<5||!Character.isSpaceChar(raw.charAt(a-1)))continue;
+        String from=m.group(),to=history.accent(from,raw.substring(Math.max(0,a-141),a));
+        if(to.isEmpty()||protectedForm(raw,a,b,to)||sensitive(raw,a,b,to)||PharmaLexicon.isDrug(to))continue;
+        boolean overlaps=false;
+        for(Edit e:selected)if(a<e.b&&b>e.a){overlaps=true;break;}
+        if(!overlaps)selected.add(new Edit(from,to,a,b,rejected!=null&&rejected.test(from,to)?REVIEW:VISIBLE));
+      }
     }
     selected.sort(Comparator.comparingInt(e->e.a));
     StringBuilder text=new StringBuilder();int pos=0;

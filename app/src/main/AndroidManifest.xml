@@ -10,6 +10,7 @@
         android:largeHeap="true">
         <activity android:name=".SpeechSettingsActivity" android:exported="false"/>
         <activity android:name=".ObservationTrialActivity" android:exported="false"/>
+        <activity android:name=".HistoryActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateHidden"/>
         <activity android:name=".SpeechTrialActivity" android:exported="false"/>
         <activity android:name=".VoiceCalibrationActivity" android:exported="false"/>
         <activity android:name=".DictationHelpActivity" android:exported="false"/>
