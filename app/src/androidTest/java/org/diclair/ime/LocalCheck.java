@@ -103,7 +103,14 @@ public final class LocalCheck extends Instrumentation {
       Context c = getTargetContext();
       if(adaptive!=null){
         try {
-          if("messaging".equals(adaptive)) {
+          if("emoji".equals(adaptive)) {
+            try {EmojiCheck.run(this,out);}
+            catch(Exception|AssertionError e){
+              Throwable cause=e.getCause()==null?e:e.getCause();
+              out.putString("phase",cause.getMessage()!=null && cause.getMessage().matches("emoji_[a-z0-9_]+")?cause.getMessage():cause.getClass().getSimpleName());
+              throw e;
+            }
+          } else if("messaging".equals(adaptive)) {
             try {NextWordCheck.messagingEditor(this,out);}
             catch(AssertionError e){
               if(e.getMessage()!=null && e.getMessage().matches("(adaptive|messaging)_[a-z0-9_]+"))out.putString("phase",e.getMessage());

@@ -54,6 +54,19 @@ final class KeyboardCheck extends DictationService {
     MotionEvent event=MotionEvent.obtain(since,now,action,x*view.sx,y*view.sy,0);
     view.onTouchEvent(event);event.recycle();
   }
+  static void traceMetformine(Azerty v){
+      String w="metformine";long t=SystemClock.uptimeMillis();
+      float lastX=0,lastY=0;
+      for(int i=0;i<w.length();i++){
+        for(Azerty.Key key:v.keys)if(key.title.equalsIgnoreCase(w.substring(i,i+1))){
+          float x=key.rect.centerX(),y=key.rect.centerY();
+          if(i==0)finger(v,0,x,y,t,t);
+          else for(int j=1;j<=9;j++)finger(v,2,lastX+(x-lastX)*j/9,lastY+(y-lastY)*j/9,t,t+((i-1)*9+j)*11);
+          lastX=x;lastY=y;
+        }
+      }
+      finger(v,1,lastX,lastY,t,t+920);
+  }
   static void checkBoard(Instrumentation test,Bundle out) throws Exception {
     checkBoard(test,out,false);
   }
@@ -104,17 +117,7 @@ final class KeyboardCheck extends DictationService {
     test.runOnMainSync(()->{
       k.editor.getEditable().clear();k.editor.commitText(left,1);
       k.onUpdateSelection(0,0,left.length(),left.length(),-1,-1);
-      String w="metformine";long t=SystemClock.uptimeMillis();
-      float lastX=0,lastY=0;
-      for(int i=0;i<w.length();i++){
-        for(Azerty.Key key:v.keys)if(key.title.equals(w.substring(i,i+1))){
-          float x=key.rect.centerX(),y=key.rect.centerY();
-          if(i==0)finger(v,0,x,y,t,t);
-          else for(int j=1;j<=9;j++)finger(v,2,lastX+(x-lastX)*j/9,lastY+(y-lastY)*j/9,t,t+((i-1)*9+j)*11);
-          lastX=x;lastY=y;
-        }
-      }
-      finger(v,1,lastX,lastY,t,t+920);
+      traceMetformine(v);
     });
     CountDownLatch read=new CountDownLatch(1);
     Glide.prepare(test.getTargetContext(),read::countDown);

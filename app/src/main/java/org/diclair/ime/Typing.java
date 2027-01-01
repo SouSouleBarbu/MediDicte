@@ -1223,7 +1223,7 @@ final class Typing implements Azerty.Host {
       return;
     }
     // A very quick tap may precede the asynchronous glide result by a few ms.
-    if(waiting!=0&&value.codePointCount(0,value.length())==1&&following.size()<20){
+    if(waiting!=0&&following.size()<20&&(value.codePointCount(0,value.length())==1||EmojiPalette.contains(value))){
       following.add(board.shift==1&&!board.casing.manual()?value.toLowerCase(Locale.FRANCE):value);
       return;
     }
@@ -1251,15 +1251,19 @@ final class Typing implements Azerty.Host {
         if(!TextUtils.isEmpty(ic.getSelectedText(0))){commit(ic,"");return;}
         int pos=service.cursor();
         boolean track=observing();
-        CharSequence prev=track?ic.getTextBeforeCursor(2,0):null;
         EditHistory.Mark mark=edits.before(ic,pos,pos);
-        if(!ic.deleteSurroundingTextInCodePoints(1,0)){
+        if(mark!=null)pos=mark.start();
+        String left=mark!=null?mark.preceding(140):before(ic);
+        int start=EditHistory.backspaceStart(left);
+        // InputConnection counts code points, editor offsets and CorrectionBook count UTF-16 units.
+        int points=left.codePointCount(start,left.length()),units=left.length()-start;
+        if(ic!=service.typingConnection())return;
+        if(!ic.deleteSurroundingTextInCodePoints(Math.max(1,points),0)){
           edits.reset();changes.invalidate();service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
         }else{
           edits.record(ic,mark);updateTail("");
-          if(track&&prev!=null&&prev.length()>0){
-            int n=Character.charCount(Character.codePointBefore(prev,prev.length()));
-            changes.edit(pos-n,pos,"","manual");queue();
+          if(track&&units>0){
+            changes.edit(pos-units,pos,"","manual");queue();
           }
         }
         refreshCase();scheduleSuggestions();

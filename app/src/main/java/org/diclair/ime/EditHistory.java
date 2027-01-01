@@ -1,5 +1,7 @@
 package org.diclair.ime;
 
+import android.icu.lang.UCharacter;
+import android.icu.lang.UProperty;
 import android.icu.text.BreakIterator;
 import android.os.Build;
 import android.text.Editable;
@@ -307,6 +309,17 @@ final class EditHistory {
 
   private static BreakIterator characters(String text){
     BreakIterator b=BreakIterator.getCharacterInstance(Locale.FRANCE);b.setText(text);return b;
+  }
+  // The caller supplies only the short prefix immediately before the cursor.
+  // Preserve ordinary backspace semantics outside emoji sequences.
+  static int backspaceStart(String left){
+    int end=left.length();
+    if(end==0)return 0;
+    int last=left.codePointBefore(end),single=end-Character.charCount(last);
+    if(single==0||last<128)return single;
+    int start=characters(left).preceding(end);
+    return start>=0&&start<single&&UCharacter.hasBinaryProperty(left.codePointAt(start),UProperty.EMOJI)
+        ?start:single;
   }
   // Each drag batch moves once. Use ICU boundaries so combining accents and emoji
   // stay whole, without storing the surrounding text in the edit history.

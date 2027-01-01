@@ -223,10 +223,17 @@ final class Azerty extends View {
       row(ABC[1],ALT[1],0,443,130);
       row(ABC[2],ALT[2],1,596,130);
       add("shift","",0,1.5f,596,130,1);
+    }else if(mode==3){
+      // A key holds a whole grapheme, including any variation selectors, tones and joiners.
+      for(int row=0;row<EmojiPalette.rows();row++){
+        for(int i=0;i<EmojiPalette.columns(row);i++){
+          add(EmojiPalette.key(row,i),"",i+(row==2?1.5f:0),1,148+200*row,row==2?151:150,0);
+        }
+      }
+      add("?123","",0,1.5f,548,151,1);
     }else{
       String[] lines=mode==1?new String[]{"1234567890",ALT[1],ALT[2]}:
         mode==2?new String[]{ALT[0],"~^\u0060±×÷°µ§©","…«»≤≥→‰"}:
-        mode==3?new String[]{"😀😊😂😉😍👍🙏💚🙂😁","😅😎🙃🥰😬🤔😴😢😮😇","✅✨🎉👋👌👏💪"}:
         new String[]{"1234567890","+-×÷=%,.:/","(-)°µ²³"};
       row(lines[0],"",0,148,150);row(lines[1],"",0,348,150);row(lines[2],"",1,548,151);
       add(mode==1?"=\\<":"?123","",0,1.5f,548,151,1);
@@ -359,6 +366,9 @@ final class Azerty extends View {
             :(selectionPointer>=0?"←   Sélection   →":"←   Curseur   →");
         text(c,label,x,y+1,32,accent,r.width()-20,true);
       }else if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
+      else if(mode==3&&EmojiPalette.contains(k.title)){
+        text(c,k.title,x,y-1,70,fg,r.width()-13,false);
+      }
       else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
         text(c,k.title,x,y-1,k.title.length()>2?45:70,fg,r.width()-13,false);
       }else icon(c,k.title,x,y,fg);
