@@ -639,11 +639,15 @@ final class KeyboardCheck extends DictationService {
     root.draw(new Canvas(bm));
     try (ByteArrayOutputStream file = new ByteArrayOutputStream()) {
       bm.compress(Bitmap.CompressFormat.PNG, 100, file);
-      android.os.Bundle image = new android.os.Bundle();
-      image.putString(
-          name,
-          android.util.Base64.encodeToString(file.toByteArray(), android.util.Base64.NO_WRAP));
-      test.sendStatus(1, image);
+      String data=android.util.Base64.encodeToString(file.toByteArray(),android.util.Base64.NO_WRAP);
+      // A dense emoji page may exceed the instrumentation status transaction size.
+      int chunk="emoji_grid".equals(name)?60000:data.length();
+      for(int start=0;start<data.length();start+=chunk){
+        android.os.Bundle image=new android.os.Bundle();
+        image.putString(data.length()<=chunk?name:name+"_"+(start/chunk),
+            data.substring(start,Math.min(start+chunk,data.length())));
+        test.sendStatus(1,image);
+      }
     }
     bm.recycle();
   }

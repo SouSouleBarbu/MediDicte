@@ -28,6 +28,7 @@ final class Azerty extends View {
   static final String[] ABC={"azertyuiop","qsdfghjklm","wxcvbn'"};
   static final String[] ALT={"%\\|=[]<>{}","@#€_&-+()/","*\"':;!?"};
   final Host host;
+  final EmojiPanel emoji;
   final SharedPreferences prefs;
   private final TouchStore touch;
   private boolean adaptField;
@@ -79,6 +80,7 @@ final class Azerty extends View {
     ink=dark?0xfff0f8ff:0xff162f43;muted=dark?0xffacc7d7:0xff46677b;
     extra=dark?0xff304f5a:0xffc0dce5;accent=dark?0xff83e5d6:0xff006b65;
     deep=dark?0xff094b48:0xff004d4c;line=dark?0xff1a2e3b:0xffcbdce5;glow=dark?0xff3d6c73:0xffa4ded9;
+    emoji=new EmojiPanel(this);
     setBackgroundColor(paper);
     letters.setTextAlign(Paint.Align.CENTER);setClickable(true);
     setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
@@ -96,6 +98,8 @@ final class Azerty extends View {
     privateMode=restricted||layout!=EditorMode.TEXT;
     adaptField=!privateMode&&TouchStore.allowed(f);
     learning=!privateMode&&f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&Journal.prefs(getContext()).getBoolean("on",false);
+    emoji.start(!privateMode&&f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&
+        (f.inputType&InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0&&!"org.diclair.ime.literal".equals(f.privateImeOptions));
     mode=0;casing.reset();shift=0;
     setContentDescription(switch(layout){
       case TEXT->"Clavier français AZERTY, glissement et dictée";
@@ -215,6 +219,7 @@ final class Azerty extends View {
     keys.clear();
     float inset=sx>0?Math.min(24,Math.round(3*getResources().getDisplayMetrics().density)/sx):0;
     edge=prefs.getBoolean("wide",false)?WIDE_EDGE:5+inset; pitch=(1080-2*edge)/10;
+    if(mode==3){emoji.arrange();invalidate();return;}
     if(layout!=EditorMode.TEXT)shortcuts();
     if(showingPad()){keypad();invalidate();return;}
     if(mode==0){
@@ -223,14 +228,6 @@ final class Azerty extends View {
       row(ABC[1],ALT[1],0,443,130);
       row(ABC[2],ALT[2],1,596,130);
       add("shift","",0,1.5f,596,130,1);
-    }else if(mode==3){
-      // A key holds a whole grapheme, including any variation selectors, tones and joiners.
-      for(int row=0;row<EmojiPalette.rows();row++){
-        for(int i=0;i<EmojiPalette.columns(row);i++){
-          add(EmojiPalette.key(row,i),"",i+(row==2?1.5f:0),1,148+200*row,row==2?151:150,0);
-        }
-      }
-      add("?123","",0,1.5f,548,151,1);
     }else{
       String[] lines=mode==1?new String[]{"1234567890",ALT[1],ALT[2]}:
         mode==2?new String[]{ALT[0],"~^\u0060±×÷°µ§©","…«»≤≥→‰"}:
@@ -321,6 +318,7 @@ final class Azerty extends View {
   }
   @Override protected void onDraw(Canvas c){
     super.onDraw(c);if(sx<=0||sy<=0)return;c.save();c.scale(sx,sy);
+    if(mode==3){emoji.draw(c);c.restore();return;}
     if(!note.isEmpty())text(c,note,540,65,41,ink,985,true);
     else if(layout!=EditorMode.TEXT){
       if(!header().isEmpty())text(c,header(),540,65,43,ink,730,true);
@@ -366,9 +364,6 @@ final class Azerty extends View {
             :(selectionPointer>=0?"←   Sélection   →":"←   Curseur   →");
         text(c,label,x,y+1,32,accent,r.width()-20,true);
       }else if(k.title.equals("space"))text(c,learning?"Français · Journal actif":"Français",x,y+1,learning?26:30,learning?accent:muted,r.width()-20,false);
-      else if(mode==3&&EmojiPalette.contains(k.title)){
-        text(c,k.title,x,y-1,70,fg,r.width()-13,false);
-      }
       else if(k.title.length()==1 || k.title.equals("ABC") || k.title.startsWith("?") || k.title.startsWith("=")||k.title.codePointAt(0)>65535){
         text(c,k.title,x,y-1,k.title.length()>2?45:70,fg,r.width()-13,false);
       }else icon(c,k.title,x,y,fg);
@@ -484,6 +479,7 @@ final class Azerty extends View {
     popY=pressed.rect.top-132;held=true;feedback();invalidate();
   }
   void cancelTouch(){
+    emoji.cancel();
     boolean selecting=selectionPointer>=0;
     selectionPointer=-1;releasing=false;
     boolean preview=deleteWords>=0;
@@ -561,6 +557,7 @@ final class Azerty extends View {
       else if(tap)host.action("del");
     }
   }
+  @Override public void computeScroll(){if(mode==3)emoji.advance();}
   @Override protected void onDetachedFromWindow(){cancelTouch();touch.flush();removeCallbacks(clear);super.onDetachedFromWindow();}
   void point(float x,float y,long t){
     if(count+3>points.length)return;
@@ -584,7 +581,9 @@ final class Azerty extends View {
         if(textCode){codeLetters=false;mode=0;casing.reset();shift=0;build();}
         break;
       case "=\\<":mode=2;build();break;
-      case "smile":mode=3;build();break;
+      case "smile":
+        if(layout==EditorMode.TEXT){mode=3;emoji.open();build();}
+        break;
       case "pad":mode=mode==4?1:4;build();break;
       case "space":host.action(" ");if(mode!=0){mode=0;build();}break;
       default:host.action(k);
@@ -625,6 +624,7 @@ final class Azerty extends View {
   @Override public boolean onTouchEvent(MotionEvent event){
     if(sx<=0||sy<=0)return false;float x=event.getX()/sx,y=event.getY()/sy;int a=event.getActionMasked();
     if(a==MotionEvent.ACTION_CANCEL){cancelTouch();return true;}
+    if(mode==3)return emoji.touch(event,x,y);
     if(a!=MotionEvent.ACTION_DOWN&&(selectionPointer>=0||event.getPointerCount()!=1)){
       selectionTouch(event,a);return true;
     }

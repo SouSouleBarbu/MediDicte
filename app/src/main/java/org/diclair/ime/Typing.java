@@ -863,6 +863,7 @@ final class Typing implements Azerty.Host {
       }
     }
     if(!writeKey(ic,left,remove,text))return;
+    if(board.mode==3&&ic==service.typingConnection())board.emoji.committed(text);
     edits.record(ic,mark);
     if(remove>0){
       a-=remove;
@@ -1223,7 +1224,7 @@ final class Typing implements Azerty.Host {
       return;
     }
     // A very quick tap may precede the asynchronous glide result by a few ms.
-    if(waiting!=0&&following.size()<20&&(value.codePointCount(0,value.length())==1||EmojiPalette.contains(value))){
+    if(waiting!=0&&following.size()<20&&(value.codePointCount(0,value.length())==1||EmojiCatalog.contains(value))){
       following.add(board.shift==1&&!board.casing.manual()?value.toLowerCase(Locale.FRANCE):value);
       return;
     }
