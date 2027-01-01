@@ -6,8 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.*;
 
-/** Experimental French phonetic retrieval. No training prompts or expected answers.
- * Suggestions are individual alternatives for review, never silent drug changes. */
+/** French phonetic candidate retrieval. This stage never changes a transcript. */
 final class MedicalSoundCheck {
   private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{M}]+");
   private static final Pattern RX=Pattern.compile("\\b(?:ordonnances?|renouvel\\w*|medicaments?|traitements?|prescri\\w*|prescrit\\w*|comprime\\w*|gelule\\w*|posolog\\w*|doses?|injections?|ampoules?|prise[s]?|antibiotiqu\\w*|anticoagul\\w*|sous|allerg\\w*|administr\\w*|microgramme\\w*|milligramme\\w*|mg|ml|mcg)\\b");
@@ -15,7 +14,8 @@ final class MedicalSoundCheck {
   private static final Pattern PERSON=Pattern.compile("\\b(?:m|mme|dr|pr|mlle|nom|prenom|chez|appele|appelee|madame|monsieur|docteur|professeur)$");
   private static final String[] PAIRS={"bp","dt","kg","fv","sz","Cj","mn","rl"};
   private final Context context;
-  private final Set<String> known=new HashSet<>();
+  // Shared with the span matcher. Include short fragments to avoid joining common words.
+  final Set<String> known=new HashSet<>();
   private final Map<Integer,List<Entry>> index=new HashMap<>();
   private static final class Entry {
     final String word,code;
@@ -36,7 +36,7 @@ final class MedicalSoundCheck {
       String line;
       while((line=br.readLine())!=null){
         int tab=line.indexOf('\t');
-        if(tab>=7)known.add(PharmaCatalog.key(line.substring(0,tab)));
+        if(tab>0)known.add(PharmaCatalog.key(line.substring(0,tab)));
       }
     }catch(IOException e){throw new IllegalStateException("Lexique français absent",e);}
   }

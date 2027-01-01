@@ -12,6 +12,8 @@ public final class SpeechSettingsActivity extends Activity {
   private LinearLayout body;
   private ScrollView scroll;
   private TextView current;
+  private TextView refusalCount;
+  private Button clearRefusals;
   private boolean pack;
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
@@ -53,6 +55,38 @@ public final class SpeechSettingsActivity extends Activity {
     });
     body.addView(control,MATCH_PARENT,WRAP_CONTENT);
   }
+  @Override protected void onResume(){
+    super.onResume();
+    refreshRefusals();
+  }
+  private void refreshRefusals(){
+    if(refusalCount==null||clearRefusals==null)return;
+    int n=SpeechFeedback.count(this);
+    refusalCount.setText(n==0?"Aucun refus mémorisé.":n==1?"1 refus mémorisé.":n+" refus mémorisés.");
+    clearRefusals.setEnabled(n>0);
+    clearRefusals.setAlpha(n>0?1f:0.5f);
+  }
+  private void automaticCorrections(){
+    title("Correction de la dictée");
+    Switch control=new Switch(this);
+    control.setText("Corriger automatiquement");control.setTextSize(15);control.setTextColor(INK);
+    control.setSwitchPadding(dp(this,10));control.setMinHeight(dp(this,50));
+    control.setChecked(SpeechFeedback.enabled(this));
+    control.setOnCheckedChangeListener((v,on)->SpeechFeedback.setEnabled(this,on));
+    body.addView(control,MATCH_PARENT,WRAP_CONTENT);
+    note("Si la confiance est très élevée, le clavier corrige discrètement. Si elle est élevée, il corrige et affiche un avis. Si elle est faible, il propose la correction sans modifier le texte.");
+    note("Dans les deux cas automatiques, « Annuler » rétablit le texte initial. Le clavier ne fera plus ce remplacement automatiquement sur ce téléphone tant que tu gardes ce refus.");
+    refusalCount=label(this,"",14,JADE,true);body.addView(refusalCount);space(body,8);
+    clearRefusals=btn(this,"Réinitialiser les refus",false,v->
+        new AlertDialog.Builder(this).setTitle("Oublier les refus de dictée ?")
+          .setMessage("Les corrections annulées pourront de nouveau être appliquées automatiquement. Tes autres apprentissages et réglages seront conservés.")
+          .setNegativeButton("Annuler",null)
+          .setPositiveButton("Oublier les refus",(dialog,which)->{
+            SpeechFeedback.clear(this);refreshRefusals();
+          }).show());
+    clearRefusals.setMinHeight(dp(this,48));body.addView(clearRefusals,MATCH_PARENT,WRAP_CONTENT);
+    refreshRefusals();
+  }
   private void render(){
     SpeechConfig s=SpeechConfig.read(this);
     body.removeAllViews();
@@ -63,8 +97,9 @@ public final class SpeechSettingsActivity extends Activity {
     note("Tout fonctionne hors ligne. Les changements s’appliquent à la prochaine dictée.");
     action("Comparer sur ma voix",true,()->startActivity(new Intent(this,SpeechTrialActivity.class)));
     action("Observations longues",false,()->startActivity(new Intent(this,ObservationTrialActivity.class)));
+    automaticCorrections();
     title("Profils");
-    note("Choisir un profil remplace ces réglages. Tes mots, ton apprentissage et les commandes de dictée sont conservés. Le contexte audio reste désactivé tant que tu ne le choisis pas.");
+    note("Choisir un profil remplace les réglages ci-dessous. Le choix de correction automatique, tes mots, ton apprentissage et les commandes de dictée sont conservés. Le contexte audio reste désactivé tant que tu ne le choisis pas.");
     for(int i=1;i<=3;i++){int index=i;action(SpeechConfig.PROFILES[i],false,()->preset(index));}
     action("Revenir au moteur 0.6.8",false,()->preset(0));
     title("Décodage");

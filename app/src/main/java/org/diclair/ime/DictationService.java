@@ -31,6 +31,11 @@ public class DictationService extends InputMethodService {
   }
 
   private Typing typing;
+  private SpeechStrip speechStrip;
+  // Only accessed from Models.WORKER. Cache the index, never a dictation.
+  private AutoSpeech autoSpeech;
+  private boolean reviewedSpeech;
+  void dismissSpeechActions(){if(speechStrip!=null)speechStrip.dismiss();}
   ClipHistory clipHistory;
   ClipPanel clips;
   EditPanel tools;
@@ -244,6 +249,8 @@ public class DictationService extends InputMethodService {
     reset();
     typing=new Typing(this);
     inputRoot=new ImeLayout(this,panel,typing.board);
+    speechStrip=new SpeechStrip(this,typing);
+    inputRoot.addView(speechStrip,1,new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT));
     if(clipHistory==null)clipHistory=new ClipHistory(this);
     clips=new ClipPanel(this,typing.board,clipHistory);
     inputRoot.addView(clips,MATCH_PARENT,WRAP_CONTENT);
@@ -288,6 +295,7 @@ public class DictationService extends InputMethodService {
     super.onUpdateSelection(os, oe, ns, ne, cs, ce);
     start = ns;
     end = ne;
+    if(speechStrip!=null)speechStrip.moved(ns,ne);
     if(typing!=null)typing.moved(ns,ne,os!=ns||oe!=ne,cs>=0&&ce>cs);
     if (target != null && (ns != atStart || ne != atEnd)) {
       discard();
@@ -369,7 +377,7 @@ public class DictationService extends InputMethodService {
     recordedSamples=0;
     spelling=null;
     observation = new StringBuilder();
-    preview=null;editChoices.clear();
+    preview=null;editChoices.clear();reviewedSpeech=false;
     speechQuestions.clear();acousticMemory.cancel();
     if(contextBar!=null)contextBar.setVisibility(View.GONE);
     recognition=SpeechConfig.preset(0);speechPersonal=false;
@@ -495,6 +503,7 @@ public class DictationService extends InputMethodService {
     openTools(true);
   }
   private void openTools(boolean selected){
+    dismissSpeechActions();
     if(typingConnection()==null||typing.board.layout.literal()||tools==null)return;
     if(selected)typing.edits.startSelecting(typingConnection());
     tools.selection(selected);
@@ -506,6 +515,7 @@ public class DictationService extends InputMethodService {
     else if(typing!=null&&!status.isEmpty())typing.board.notice(status);
   }
   void openHistory(){
+    dismissSpeechActions();
     InputConnection ic=typingConnection();
     if(ic==null||typing.board.layout.literal()||clips==null||clips.showing())return;
     typing.board.setVisibility(View.GONE);
@@ -562,6 +572,7 @@ public class DictationService extends InputMethodService {
     startVoice(chosen);
   }
   private void startVoice(EditHistory.Selection chosen){
+    dismissSpeechActions();
     typing.releaseSuggestions();discard();reset();opened=true;displayBoard(false);
     if(phase==Phase.IDLE)record(chosen);
   }
@@ -635,6 +646,7 @@ public class DictationService extends InputMethodService {
     record(null);
   }
   private void record(EditHistory.Selection chosen) {
+    dismissSpeechActions();
     EditorInfo field = getCurrentInputEditorInfo();
     if (!active
         || !windowVisible
@@ -1024,6 +1036,7 @@ public class DictationService extends InputMethodService {
   private void resolveSpeech(SpeechQuestion q,String selected){
     if(phase!=Phase.REVIEW||q!=speechQuestions.peekFirst()||!sameEditor(target,generation))return;
     if(!observation.toString().startsWith(q.proposal.text,q.start)){fail("Passage modifié. Dictée annulée.");return;}
+    reviewedSpeech=true;
     observation.replace(q.start,q.start+q.proposal.text.length(),selected);
     speechQuestions.removeFirst();
     if(!speechQuestions.isEmpty()){speechReview();return;}
@@ -1073,6 +1086,57 @@ public class DictationService extends InputMethodService {
     if(!sameEditor(connection,id)||chosen!=null&&(mark==null||!chosen.matches(connection))){
       fail("Champ modifié. Aucun texte inséré.");return;
     }
+    // Respect explicit speech choices, spelling, private fields and manual rules.
+    boolean eligible=speechPersonal&&!reviewedSpeech&&typing.speechPermitted()&&
+        (spelling==null||!spelling.uncertain&&spelling.count==0)&&
+        (result==null||!result.pending&&result.applied==0&&result.resolved.isEmpty())&&
+        inserted.length()<=32768&&typing.edits.canInsertVoice(connection,mark,insertAt,oldEnd,inserted.length());
+    final String original=inserted;
+    if(eligible){
+      detail.setText("Vérification de la dictée…");
+      Context app=getApplicationContext();
+      Models.WORKER.execute(()->{
+        if(generation!=id)return;
+        AutoSpeech.Result suggestion=null;
+        try{
+          PersonalWords.words(app);
+          if(autoSpeech==null)autoSpeech=new AutoSpeech(app);
+          suggestion=autoSpeech.apply(original,(a,b)->SpeechFeedback.rejected(app,a,b));
+        }catch(RuntimeException|OutOfMemoryError|LinkageError failure){
+          // A missing or unreadable optional index cannot prevent the original insertion.
+        }
+        AutoSpeech.Result ready=suggestion;
+        post(id,()->{
+          if(!sameEditor(connection,id)||!finishRequested||phase!=Phase.WAIT||
+              !typing.edits.canInsertVoice(connection,mark,insertAt,oldEnd,original.length())){
+            fail("Champ modifié. Aucun texte inséré.");return;
+          }
+          AutoSpeech.Result plan=ready!=null&&typing.speechPermitted()?filterVoice(original,ready):null;
+          if(plan!=null&&!typing.edits.canInsertVoice(connection,mark,insertAt,oldEnd,plan.text.length())){
+            fail("Champ modifié. Aucun texte inséré.");return;
+          }
+          commitVoice(connection,mark,insertAt,oldEnd,plan==null?original:plan.text,result,plan,id);
+        });
+      });
+      return;
+    }
+    commitVoice(connection,mark,insertAt,oldEnd,original,result,null,id);
+  }
+
+  private AutoSpeech.Result filterVoice(String original,AutoSpeech.Result plan){
+    ArrayList<AutoSpeech.Edit> applied=new ArrayList<>(),suggested=new ArrayList<>();
+    StringBuilder actual=new StringBuilder();int last=0;
+    for(AutoSpeech.Edit edit:plan.applied){
+      if(typing.speechProtected(edit))continue;
+      actual.append(original,last,edit.a).append(edit.to);last=edit.b;applied.add(edit);
+    }
+    for(AutoSpeech.Edit edit:plan.suggestions)if(!typing.speechProtected(edit))suggested.add(edit);
+    return new AutoSpeech.Result(actual.append(original,last,original.length()).toString(),applied,suggested);
+  }
+
+  private void commitVoice(InputConnection connection,EditHistory.Mark mark,int insertAt,int oldEnd,
+      String inserted,VoiceEdits.Result result,AutoSpeech.Result plan,long id){
+    if(generation!=id||!sameEditor(connection,id))return;
     int expiry=recognition.expiry;
     short[] recent=speechPersonal&&recognition.seconds>0?acousticMemory.detach():null;
     clearSpeech();
@@ -1094,6 +1158,7 @@ public class DictationService extends InputMethodService {
       if(getCurrentInputConnection()==connection){
         typing.rememberDictation(insertAt,oldEnd,inserted);
         if(result!=null)typing.rememberVoiceEdits(result.changes);
+        if(plan!=null&&typing.speechPermitted())speechStrip.present(connection,insertAt,plan);
       }
       message.setText("Texte inséré");
       detail.setText("Relis le texte dans ton application.");

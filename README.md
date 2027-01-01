@@ -1,6 +1,6 @@
-# MédiDicte 0.6.11
+# MédiDicte 0.6.12
 
-Ajouter les observations longues et les corrections phonétiques.
+Corriger la dictée selon la confiance et apprendre des annulations.
 
 Cet instantané correspond à la variante générique Android ARM64. Les profils individuels, clés, tracés, échantillons audio et modèles personnels restent en dehors de Git. Les crédits et licences des composants figurent dans [NOTICE.txt](app/src/main/assets/NOTICE.txt).
 

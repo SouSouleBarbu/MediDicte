@@ -154,6 +154,38 @@ final class EditHistory {
     if(state==null){reset();return null;}
     return new Mark(state,generation);
   }
+  // An editor may refuse absolute selections or apply its own formatting.
+  // Never reuse a previous dictation's offsets without verifying the field.
+  boolean canInsertVoice(InputConnection ic,Mark baseline,int at,int to,int length){
+    if(baseline==null||owner!=ic||baseline.generation!=generation||!baseline.state.range(at,to)
+        ||baseline.state.text.length()-(to-at)+length>LIMIT)return false;
+    Frame before=read(ic);
+    return before!=null&&before.range(at,to)&&before.text.equals(baseline.state.text);
+  }
+  Mark voiceAnchor(InputConnection ic,int at,String inserted){
+    if(ic==null||owner!=ic||at<0)return null;
+    Frame f=read(ic);
+    return f!=null&&f.range(at+inserted.length(),at+inserted.length())&&
+        f.text.startsWith(inserted,at)?new Mark(f,generation):null;
+  }
+  Mark reviseVoice(InputConnection ic,Mark mark,int at,String from,String to){
+    if(mark==null||owner!=ic||mark.generation!=generation||from.isEmpty()||to.isEmpty())return null;
+    Frame now=read(ic);int end=at+from.length();
+    if(now==null||now.lo!=now.hi||!now.range(mark.start(),mark.end())||!now.text.equals(mark.state.text)||
+        end>now.lo||!boundary(now.text,at)||!boundary(now.text,end)||!now.text.startsWith(from,at))return null;
+    String expected=now.text.substring(0,at)+to+now.text.substring(end);
+    int caret=now.lo+to.length()-from.length();
+    if(expected.length()>LIMIT||!apply(ic,now,at,end,to,caret,caret,expected))return null;
+    Frame after=read(ic);
+    if(owner!=ic||generation!=mark.generation||after==null||!after.text.equals(expected))return null;
+    if(!past.isEmpty()&&!past.peekLast().after.text.equals(now.text))past.clear();
+    future.clear();
+    if(past.size()==STEPS)past.removeFirst();
+    past.addLast(new Step(now,after,at,now.text.length()-end));
+    committedCursor=caret;extend=false;
+    return new Mark(after,generation);
+  }
+
   void record(InputConnection ic,Mark mark){
     if(mark!=null)record(ic,mark,mark.state.hi);
   }

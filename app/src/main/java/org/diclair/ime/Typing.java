@@ -162,6 +162,41 @@ final class Typing implements Azerty.Host {
     return !board.layout.literal()&&field!=null&&!EditorMode.detect(field).literal()&&store.options.getBoolean("on",false)&&
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
+  boolean speechPermitted(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    if(field==null||board.privateMode||board.layout.literal()||literal(field)||
+        !CorrectionBook.allowed(field.inputType,field.imeOptions)||!service.deviceReady()||
+        !SpeechFeedback.enabled(service)||(field.inputType&android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)!=0)return false;
+    int variation=field.inputType&android.text.InputType.TYPE_MASK_VARIATION;
+    return variation!=android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME&&
+        variation!=android.text.InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS;
+  }
+  boolean speechMayLearn(AutoSpeech.Edit e){
+    return voiceLearningAllowed()&&!ContactNames.loading()&&!speechName(e.from)&&!speechName(e.to);
+  }
+  private boolean speechName(String phrase){
+    for(String w:phrase.split("[ ’'‐‑-]+"))if(confidential(w))return true;
+    return false;
+  }
+  boolean speechProtected(AutoSpeech.Edit e){
+    if(ContactNames.loading()||speechName(e.from)||speechName(e.to))return true;
+    WordRules rules=rules();
+    for(String w:e.from.split("[ ’'‐‑-]+")){
+      if(rules.blocked(w)||rules.target(w)||!rules.replace(w).equals(w)||PersonalWords.protects(w))return true;
+    }
+    return rules.blocked(e.from)||rules.target(e.from)||rules.blocked(e.to)||PersonalWords.protects(e.from);
+  }
+  EditHistory.Mark reviseSpeech(InputConnection ic,EditHistory.Mark mark,int at,String old,String replacement,boolean undo){
+    if(writing||ic==null||service.typingConnection()!=ic)return null;
+    writing=true;EditHistory.Mark after;
+    try{after=edits.reviseVoice(ic,mark,at,old,replacement);}
+    finally{writing=false;}
+    if(after==null||ic!=service.typingConnection())return null;
+    resetWord();clear();clearVoice();
+    changes.edit(at,at+old.length(),replacement,undo?"voice_undo":"suggestion");
+    changes.checkpoint();queue();
+    expected=after.end();refreshCase();return after;
+  }
   boolean protectSpeech(String word){
     WordRules rules=rules();
     return confidential(word)||rules.blocked(word)||rules.target(word)||!rules.replace(word).equals(word)||PersonalWords.protects(word);
@@ -178,6 +213,7 @@ final class Typing implements Azerty.Host {
   private EditHistory.Selection drag;
   private EditHistory.Selection pendingPanel;
   void forget(){
+    service.dismissSpeechActions();
     retapVotes.clear();
     drag=null;pendingPanel=null;
     acceptChoice();session++;resetWord();
@@ -416,6 +452,7 @@ final class Typing implements Azerty.Host {
     });
   }
   @Override public void glide(float[] coords,int shift){
+    service.dismissSpeechActions();
     if(board.layout.literal())return;
     clear();
     InputConnection ic=service.typingConnection();
@@ -976,6 +1013,7 @@ final class Typing implements Azerty.Host {
     });
   }
   void edit(String key){
+    service.dismissSpeechActions();
     if(board.layout.literal())return;
     InputConnection ic=service.typingConnection();
     if(ic==null)return;
@@ -1117,6 +1155,7 @@ final class Typing implements Azerty.Host {
     }
   }
   @Override public void action(String value){
+    service.dismissSpeechActions();
     pendingPanel=null;
     InputConnection ic=service.typingConnection();if(ic==null)return;
     if(board.layout.literal()){literalAction(ic,value);return;}

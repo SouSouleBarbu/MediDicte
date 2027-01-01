@@ -16,7 +16,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
   private boolean adaptationOnly,syntheticOnly;
-  private boolean advancedOnly,benchmarkOnly,shortOnly,voiceReplay,voiceVariants,voicePrepare,ablation;
+  private boolean advancedOnly,benchmarkOnly,shortOnly,voiceReplay,voiceVariants,voicePrepare,ablation,decode04,eval04,autoUi05,bench05,extra05,restart05,refusals05,longRun;
   private boolean pauseSpellOnly;
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
@@ -36,7 +36,15 @@ public final class LocalCheck extends Instrumentation {
     voiceVariants=b!=null&&"2".equals(b.getString("voiceReplay"));
     voicePrepare=b!=null&&"prepare".equals(b.getString("voiceReplay"));
     ablation=b!=null&&"ablation".equals(b.getString("voiceReplay"));
-    voiceReplay=ablation||voicePrepare||voiceVariants||(b!=null&&"1".equals(b.getString("voiceReplay")));
+    decode04=b!=null&&"audio04".equals(b.getString("voiceReplay"));
+    eval04=b!=null&&"phon04".equals(b.getString("voiceReplay"));
+    longRun=b!=null&&"observations03".equals(b.getString("voiceReplay"));
+    autoUi05=b!=null&&"ui05".equals(b.getString("voiceReplay"));
+    bench05=b!=null&&"bench05".equals(b.getString("voiceReplay"));
+    extra05=b!=null&&"extra05".equals(b.getString("voiceReplay"));
+    restart05=b!=null&&"restart05".equals(b.getString("voiceReplay"));
+    refusals05=b!=null&&"refusals05".equals(b.getString("voiceReplay"));
+    voiceReplay=refusals05||extra05||restart05||autoUi05||bench05||eval04||decode04||longRun||ablation||voicePrepare||voiceVariants||(b!=null&&"1".equals(b.getString("voiceReplay")));
     advancedOnly=b!=null&&"1".equals(b.getString("advancedOnly"));
     benchmarkOnly=b!=null&&"1".equals(b.getString("benchmarkOnly"));
     syntheticOnly=b!=null&&"1".equals(b.getString("syntheticOnly"));
@@ -89,7 +97,7 @@ public final class LocalCheck extends Instrumentation {
       Context c = getTargetContext();
       if(voiceReplay){
         try{
-          if(ablation)VoiceAblationCheck.run(this,out);else if(voicePrepare)TrialReplay.prepare(this,out);else TrialReplay.run(this,out,voiceVariants);
+          if(refusals05)AutoSpeechUiCheck.refusals(this,out);else if(extra05||restart05)AutoSpeechUiCheck.extra(this,out,restart05);else if(autoUi05)AutoSpeechUiCheck.run(this,out);else if(bench05)AutoSpeechUiCheck.bench(this,out);else if(decode04)AudioOnly04.run(this,out);else if(eval04)PhoneticTest04.run(this,out);else if(longRun)LongReplay03.run(this,out);else if(ablation)VoiceAblationCheck.run(this,out);else if(voicePrepare)TrialReplay.prepare(this,out);else TrialReplay.run(this,out,voiceVariants);
           out.putString("result","PASS");
           finish(Activity.RESULT_OK,out);
         }catch(Exception|LinkageError|OutOfMemoryError|AssertionError ignored){

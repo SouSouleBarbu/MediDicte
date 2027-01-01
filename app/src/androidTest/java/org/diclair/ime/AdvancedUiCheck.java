@@ -87,6 +87,10 @@ final class AdvancedUiCheck {
     SpeechSettingsActivity a=create(test,SpeechSettingsActivity.class);
     try{
       require(SpeechConfig.read(a).nativeOnly(),"Moteur historique par défaut");
+      Switch control=find(panel(a),"Corriger automatiquement",Switch.class);
+      require(control!=null&&control.isChecked()&&SpeechFeedback.enabled(a),"Option par défaut");
+      control.performClick();
+      require(!SpeechFeedback.enabled(a)&&SpeechConfig.read(a).nativeOnly(),"Désactivation indépendante");
       for(int i=1;i<=3;i++){
         click(a,SpeechConfig.PROFILES[i]);
         SpeechConfig now=SpeechConfig.read(a),expected=SpeechConfig.preset(i);
@@ -101,6 +105,10 @@ final class AdvancedUiCheck {
       out.putInt("advanced_toggles",flags);
       click(a,"Revenir au moteur 0.6.8");
       require(SpeechConfig.read(a).nativeOnly()&&SpeechConfig.read(a).profile==0,"Retour au moteur initial");
+      require(!SpeechFeedback.enabled(a),"Persistance du choix");
+      find(panel(a),"Corriger automatiquement",Switch.class).performClick();
+      require(SpeechFeedback.enabled(a),"Réactivation de la correction");
+      out.putString("auto_settings","PASS");
       out.putString("advanced_profiles","PASS");
     }finally{test.callActivityOnDestroy(a);}
   }
@@ -152,7 +160,10 @@ final class AdvancedUiCheck {
   }
   private static void restore(SharedPreferences p,Map<String,?> snapshot){
     SharedPreferences.Editor edit=p.edit().clear();
-    for(Map.Entry<String,?> e:snapshot.entrySet())edit.putInt(e.getKey(),(Integer)e.getValue());
+    for(Map.Entry<String,?> e:snapshot.entrySet()){
+      if(e.getValue() instanceof Boolean b)edit.putBoolean(e.getKey(),b);
+      else edit.putInt(e.getKey(),(Integer)e.getValue());
+    }
     require(edit.commit()&&p.getAll().equals(snapshot),"Restauration des scores et options");
   }
   private static void checkLongArchive(Context c,Bundle out)throws Exception{
@@ -190,7 +201,8 @@ final class AdvancedUiCheck {
     SharedPreferences prefs=c.getSharedPreferences(SpeechConfig.STORE,0);
     SharedPreferences scores=c.getSharedPreferences(SpeechTrialActivity.STORE,0);
     Map<String,?> oldPrefs=new HashMap<>(prefs.getAll()),oldScores=new HashMap<>(scores.getAll());
-    for(Object value:oldPrefs.values())require(value instanceof Integer,"Paramètre inattendu");
+    for(Map.Entry<String,?> entry:oldPrefs.entrySet())require(entry.getValue() instanceof Integer||
+        (entry.getKey().equals("automaticSpeechCorrections")&&entry.getValue() instanceof Boolean),"Paramètre inattendu");
     for(Object value:oldScores.values())require(value instanceof Integer,"Score inattendu");
     FutureTask<Void> task=new FutureTask<>(()->{
       prefs.edit().clear().apply();
