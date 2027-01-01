@@ -125,8 +125,13 @@ abstract class VoiceExerciseBase extends Activity {
   }
 
   void onStopRequested(){}
+  // Only the explicit comparison exercise can prepare an archive. The calibration
+  // recorder and the keyboard never enable this hook.
+  java.io.File stageTake(String data,short[] pcm,int n)throws java.io.IOException{return null;}
+  void acceptTake(String data,java.io.File pending)throws java.io.IOException{reviewTranscript(data);}
   final class Take implements Runnable {
     volatile boolean stop,aborted;
+    java.io.File pending;
     @Override public void run(){
       short[] pcm=new short[Engine.RATE*LIMIT];
       int n=0;
@@ -163,7 +168,16 @@ abstract class VoiceExerciseBase extends Activity {
         int count=n;
         Models.WORKER.execute(()->{
           try{
-            if(!aborted)complete(processTake(Models.engine(getApplicationContext()),pcm,count),null);
+            if(!aborted){
+              String data=processTake(Models.engine(getApplicationContext()),pcm,count);
+              if(!aborted){
+                try{pending=stageTake(data,pcm,count);}
+                catch(java.io.IOException|SecurityException ex){
+                  complete(null,"Enregistrement non sauvegardé. Vérifie le stockage et reprends cette phrase.");return;
+                }
+                complete(data,null);
+              }
+            }
           }catch(Exception|LinkageError|OutOfMemoryError error){
             complete(null,"Transcription indisponible. Réessaie.");
           }finally{Arrays.fill(pcm,(short)0);}
@@ -178,11 +192,18 @@ abstract class VoiceExerciseBase extends Activity {
     }
     void complete(String transcript,String failure){
       Models.MAIN.post(()->{
-        if(current!=this||aborted||isDestroyed()||isFinishing())return;
+        if(current!=this||aborted||isDestroyed()||isFinishing()){
+          if(pending!=null)pending.delete();
+          return;
+        }
         current=null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(failure!=null){note=failure;render();}
-        else reviewTranscript(transcript);
+        else try{acceptTake(transcript,pending);}
+        catch(java.io.IOException|SecurityException ex){
+          if(pending!=null)pending.delete();
+          note="Impossible de sauvegarder cette prise. La phrase reste à faire.";render();
+        }
       });
     }
   }

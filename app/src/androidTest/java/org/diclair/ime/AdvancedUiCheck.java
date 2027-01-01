@@ -109,6 +109,25 @@ final class AdvancedUiCheck {
     try{
       String[] prompts=SpeechTrialActivity.PROMPTS;
       require(a.current==null&&a.canRecord()&&find(panel(a),"Enregistrer",Button.class)!=null,"Micro au repos");
+      CheckBox keep=find(panel(a),"Conserver mes prises pour les prochains tests",CheckBox.class);
+      require(keep!=null&&!keep.isChecked()&&a.stageTake("vide",new short[2],2)==null,"Aucune archive par défaut");
+      keep.performClick();
+      a.prepareSession();
+      String data0=prompts[0]+"\u001f"+prompts[0]+"\u001f0";
+      short[] synthetic=new short[16000];
+      for(int j=0;j<synthetic.length;j++)synthetic[j]=(short)(2500*Math.sin(j*0.06));
+      java.io.File tmp=a.stageTake(data0,synthetic,synthetic.length);
+      require(tmp!=null&&tmp.isFile()&&a.index()==0,"Prise en attente");
+      java.io.File stored=new java.io.File(tmp.getParentFile().getParentFile(),tmp.getName());
+      require(!stored.exists(),"Non publiée");
+      a.acceptTake(data0,tmp);
+      require(!tmp.exists()&&stored.isFile()&&p.getInt("kept",0)==1&&a.index()==1,"Prise archivée");
+      try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(stored)){
+        require(z.getEntry("take.wav").getSize()==32044&&z.getEntry("take.json").getSize()>100,"Fichiers audio et texte");
+      }
+      out.putString("trial_archive","PASS");
+      click(a,"Phrase suivante");
+      p.edit().clear().apply();a.prepareSession();a.render();
       capture(test,a,"trialScreen");
       a.reviewTranscript("incomplet");
       require(p.getAll().isEmpty(),"Saisie incomplète");

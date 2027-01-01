@@ -5,10 +5,12 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.widget.*;
 import java.util.*;
+import java.io.*;
+import java.nio.file.*;
 import static android.view.ViewGroup.LayoutParams.*;
 import static org.diclair.ime.Ui.*;
 
-/** No saved transcript, audio or individual timings. No vocabulary updates. */
+/** Only explicitly selected exercise takes may be archived locally. No vocabulary updates. */
 public final class SpeechTrialActivity extends VoiceExerciseBase {
   static final String STORE="speech-comparison-069";
   static final String[] PROMPTS={
@@ -25,6 +27,40 @@ public final class SpeechTrialActivity extends VoiceExerciseBase {
   };
   private String[] shown;
   private long stopTime;
+  private boolean keep(){
+    return progress.getInt("keep",getIntent().getBooleanExtra("archiveTrial",false)?1:0)==1;
+  }
+  private String session;
+  @Override void startTake(){
+    if(current!=null||!canRecord())return;
+    prepareSession();
+    super.startTake();
+  }
+  void prepareSession(){
+    if(keep()){
+      session=progress.getString("session",null);
+      if(session==null)session=UUID.randomUUID().toString();
+      progress.edit().putString("session",session).putInt("keep",1).apply();
+    }else session=null;
+  }
+  @Override File stageTake(String data,short[] pcm,int n)throws IOException{
+    if(session==null)return null;
+    File root=getExternalFilesDir(null);
+    if(root==null)throw new IOException();
+    String[] t=data.split("\u001f",-1);
+    int i=index();
+    if(t.length!=3||i<0||i>=PROMPTS.length)throw new IOException();
+    return VoiceTrialArchive.save(new File(root,"VoiceTrials/pending"),session,i+1,PROMPTS[i],t[0],t[1],t[2].equals("1"),pcm,n);
+  }
+  @Override void acceptTake(String data,File pending)throws IOException{
+    if(!canRecord()||keep()!=(pending!=null))throw new IOException();
+    if(pending!=null){
+      File file=new File(pending.getParentFile().getParentFile(),pending.getName());
+      if(file.exists())throw new IOException();
+      Files.move(pending.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE);
+    }
+    reviewTranscript(data);
+  }
   @Override String progressStore(){return STORE;}
   @Override boolean canRecord(){return shown==null&&index()<PROMPTS.length;}
   @Override void onStopRequested(){stopTime=SystemClock.elapsedRealtime();}
@@ -51,6 +87,7 @@ public final class SpeechTrialActivity extends VoiceExerciseBase {
       if(j==0){plus(ed,d+"w",score.words);plus(ed,d+"c",score.chars);}
       plus(ed,d+j+"we",score.we);plus(ed,d+j+"ce",score.ce);plus(ed,d+j+"exact",score.we==0?1:0);
     }
+    if(keep())plus(ed,"kept",1);
     plus(ed,d+"asked",t[2].equals("1")?1:0);
     if(stopTime>0)plus(ed,d+"ms",(int)(SystemClock.elapsedRealtime()-stopTime));
     stopTime=0;ed.apply();render();
@@ -71,6 +108,7 @@ public final class SpeechTrialActivity extends VoiceExerciseBase {
       box.addView(label(this,(i%2==0?"Français courant":"Français médical")+"   ·   "+(i+1)+" / "+PROMPTS.length,15,JADE,true));
       space(box,14);box.addView(label(this,PROMPTS[i],22,INK,true));space(box,10);
       if(shown!=null){
+        if(keep())box.addView(label(this,"✓ Prise sauvegardée sur ce téléphone",15,JADE,true));
         for(int j=0;j<2;j++){
           explain(box,j==0?"Référence 0.6.8":"Équilibré");
           box.addView(label(this,shown[j].isEmpty()?"∅":shown[j],17,INK,true));space(box,6);
@@ -80,13 +118,21 @@ public final class SpeechTrialActivity extends VoiceExerciseBase {
       }else if(current!=null)capturePanel(box);
       else{
         explain(box,"Micro coupé. Lis la phrase telle quelle après avoir touché Enregistrer, puis touche Terminer.");
+        CheckBox save=new CheckBox(this);
+        save.setText("Conserver mes prises pour les prochains tests");
+        save.setTextColor(INK);save.setTextSize(15);save.setChecked(keep());
+        save.setOnCheckedChangeListener((b,on)->{progress.edit().putInt("keep",on?1:0).apply();render();});
+        box.addView(save,MATCH_PARENT,WRAP_CONTENT);
+        if(keep())explain(box,"Audio et deux transcriptions conservés sur ce téléphone pour cet exercice uniquement. Copie USB possible. Aucun envoi en ligne.");
         action(box,"Enregistrer",true,v->{stopTime=0;startTake();});
       }
-      explain(body,"Chaque prise est évaluée deux fois sur ce téléphone. La première prise audible compte. Aucun audio, texte prononcé ou mot personnel n’est conservé. Seuls les scores sont mémorisés.");
+      explain(body,"Chaque moteur reçoit le même son. La première prise audible terminée compte. Aucun apprentissage pendant la comparaison.");
     }else{
       explain(body,"Comparaison terminée · 10 prises. Un taux d’erreur plus faible indique un meilleur résultat.");
     }
     if(current==null&&shown==null&&index()>0){
+      int saved=progress.getInt("kept",0);
+      if(saved>0)body.addView(label(this,"Audio conservé sur ce téléphone · "+saved+" / "+index(),15,JADE,true));
       for(String d:new String[]{"c","m"}){
         if(progress.getInt(d+"w",0)==0)continue;
         LinearLayout box=card();box.addView(label(this,d.equals("c")?"Courant":"Médical",17,JADE,true));
@@ -97,7 +143,7 @@ public final class SpeechTrialActivity extends VoiceExerciseBase {
         }
       }
       action(body,"Effacer ce bilan et recommencer",false,v->new AlertDialog.Builder(this).setTitle("Effacer les scores de cette comparaison ?")
-          .setNegativeButton("Annuler",null).setPositiveButton("Effacer",(a,b)->{progress.edit().clear().apply();note="";render();}).show());
+          .setMessage("Les prises déjà sauvegardées resteront disponibles. Tu pourras commencer une nouvelle série.").setNegativeButton("Annuler",null).setPositiveButton("Effacer",(a,b)->{progress.edit().clear().apply();note="";render();}).show());
     }
     scroll.scrollTo(0,0);
   }

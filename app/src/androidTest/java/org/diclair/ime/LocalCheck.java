@@ -10,13 +10,13 @@ import java.io.*;
 import java.nio.*;
 import java.util.*;
 
-/** Isolated test APK. Only uses packaged fixtures. */
+/** Isolated test APK. External exercise archives are read only in explicit voiceReplay mode. */
 public final class LocalCheck extends Instrumentation {
   private boolean contexts, speechOnly, ruleForm, selectionOnly;
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
   private boolean adaptationOnly,syntheticOnly;
-  private boolean advancedOnly,benchmarkOnly,shortOnly;
+  private boolean advancedOnly,benchmarkOnly,shortOnly,voiceReplay;
   private boolean pauseSpellOnly;
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
@@ -33,6 +33,7 @@ public final class LocalCheck extends Instrumentation {
     voiceEditOnly=b!=null&&"1".equals(b.getString("voiceEditOnly"));
     adaptationOnly=b!=null&&"1".equals(b.getString("adaptationOnly"));
     shortOnly=b!=null&&"1".equals(b.getString("shortOnly"));
+    voiceReplay=b!=null&&"1".equals(b.getString("voiceReplay"));
     advancedOnly=b!=null&&"1".equals(b.getString("advancedOnly"));
     benchmarkOnly=b!=null&&"1".equals(b.getString("benchmarkOnly"));
     syntheticOnly=b!=null&&"1".equals(b.getString("syntheticOnly"));
@@ -83,6 +84,19 @@ public final class LocalCheck extends Instrumentation {
     Bundle out = new Bundle();
     try {
       Context c = getTargetContext();
+      if(voiceReplay){
+        try{
+          TrialReplay.run(this,out);
+          out.putString("result","PASS");
+          finish(Activity.RESULT_OK,out);
+        }catch(Exception|LinkageError|OutOfMemoryError|AssertionError ignored){
+          // Even malformed archives must never expose file names, audio or JSON in diagnostics.
+          Bundle failure=new Bundle();
+          failure.putString("result","FAIL");
+          finish(Activity.RESULT_CANCELED,failure);
+        }
+        return;
+      }
       if(guideOnly){
         GuideScreenCheck.run(this,out);
         VoiceEditorCheck.run(this,out);
