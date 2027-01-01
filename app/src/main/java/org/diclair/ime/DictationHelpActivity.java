@@ -21,6 +21,8 @@ public final class DictationHelpActivity extends Activity {
   private static final String MEDICAL = "medical";
   private static final String EDITS = "edits";
   private static final String SPELLING = "spelling";
+  private static final String NATURAL="natural",LEARN="voiceLearning";
+  static boolean natural(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE).getBoolean(NATURAL,true);}
   static boolean spelling(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE).getBoolean(SPELLING,true);}
   static boolean edits(Context c){return c.getSharedPreferences(STORE,MODE_PRIVATE).getBoolean(EDITS,true);}
   private LinearLayout list;
@@ -57,6 +59,18 @@ public final class DictationHelpActivity extends Activity {
     space(list, 14);
     option(EDITS,"Correction vocale à la volée",
         "Corrige le brouillon en cours après une pause. Le texte déjà présent dans le champ reste intact.");
+    space(list,8);
+    option(NATURAL,"Rectifications naturelles",VoiceGuide.NATURAL+" Cette option utilise la correction vocale à la volée.");
+    space(list,8);
+    option(LEARN,"Apprentissage de la dictée","Après trois dictées corrigées de la même façon, le clavier retient certaines confusions dans le même contexte de deux mots. Dans Ma voix, une confirmation suffit. Tu peux revenir au mot d’origine pour retirer la correction.");
+    Button clear=btn(this,"Oublier les corrections apprises",false,v->
+        new android.app.AlertDialog.Builder(this).setTitle("Oublier les corrections vocales ?")
+          .setMessage("Les résultats de Ma voix et les réglages du clavier sont conservés.")
+          .setNegativeButton("Annuler",null).setPositiveButton("Oublier",(d,w)->{
+            VoiceLearning.reset(this);
+            Toast.makeText(this,"Corrections oubliées",Toast.LENGTH_SHORT).show();
+          }).show());
+    list.addView(clear,MATCH_PARENT,WRAP_CONTENT);
     space(list,8);
     option(SPELLING,"Épellation vocale","Dis « Code radio » ou « Épelle » puis détache chaque lettre ou mot radio. L’alphabet complet figure sous les exemples.");
     heading("Corriger et épeler à la voix",20);
@@ -155,7 +169,7 @@ public final class DictationHelpActivity extends Activity {
     control.setTextColor(INK);
     control.setSwitchPadding(dp(this, 12));
     control.setMinHeight(dp(this, 48));
-    control.setChecked(prefs.getBoolean(setting, EDITS.equals(setting)||SPELLING.equals(setting)));
+    control.setChecked(prefs.getBoolean(setting, EDITS.equals(setting)||SPELLING.equals(setting)||NATURAL.equals(setting)||LEARN.equals(setting)));
     control.setOnCheckedChangeListener((button, checked) ->
         prefs.edit().putBoolean(setting, checked).apply());
     card.addView(control, MATCH_PARENT, WRAP_CONTENT);

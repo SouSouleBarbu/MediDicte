@@ -5,6 +5,7 @@ import java.util.regex.*;
 
 /** Session-local ranges for tokens inserted by this IME. No surrounding editor text. */
 final class CorrectionBook {
+  interface FinalWord {void accept(int offset,String original,String after);}
   interface Sink {void outcome(String id,boolean voice,String original,String after,String status);}
   private static final Pattern WORD=Pattern.compile("[\\p{L}\\p{M}]+(?:[-’'][\\p{L}\\p{M}]+)*");
   static boolean allowed(int type,int flags){
@@ -14,7 +15,8 @@ final class CorrectionBook {
   }
   private static class Token{
     String id,original,text,status="no_correction_observed";
-    int start;
+    int start,offset;
+    FinalWord listener;
     boolean voice,dirty,reported;
     Token(String i,int a,String s,boolean v){id=i;start=a;original=text=s;voice=v;}
     int end(){return start+text.length();}
@@ -30,13 +32,16 @@ final class CorrectionBook {
     if(start<0||word.length()>60){out.outcome(id,false,"","","unknown");return;}
     add(new Token(id,start,word,false));
   }
-  void voice(String session,int at,String inserted){
+  boolean watching(){for(Token t:tokens)if(t.listener!=null)return true;return false;}
+  void voice(String session,int at,String inserted){voice(session,at,inserted,null);}
+  void voice(String session,int at,String inserted,FinalWord listener){
     if(at<0)return;
     Matcher m=WORD.matcher(inserted);
     while(m.find())if(m.end()-m.start()<=60){
       if((m.start()>0&&Character.isDigit(inserted.charAt(m.start()-1)))||
         (m.end()<inserted.length()&&Character.isDigit(inserted.charAt(m.end()))))continue;
-      add(new Token(session+"-"+m.start(),at+m.start(),m.group(),true));
+      Token token=new Token(session+"-"+m.start(),at+m.start(),m.group(),true);
+      token.listener=listener;token.offset=m.start();add(token);
     }
   }
   private void flush(Token t){
@@ -46,7 +51,12 @@ final class CorrectionBook {
     }
   }
   void checkpoint(){for(Token t:tokens)flush(t);}
-  void finish(){checkpoint();tokens.clear();}
+  void finish(){
+    checkpoint();
+    for(Token t:tokens)if(t.listener!=null&&("suggestion".equals(t.status)||"manual".equals(t.status)))
+      t.listener.accept(t.offset,t.original,t.text);
+    tokens.clear();
+  }
   void invalidate(){
     for(Token t:tokens){
       if(!t.voice&&!t.reported&&!t.dirty)t.status="unknown";

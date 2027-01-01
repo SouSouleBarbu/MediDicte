@@ -50,7 +50,7 @@ final class VoiceGuideView {
     TextView alphabet=label(c,VoiceGuide.RADIO,14,INK,false);
     alphabet.setLineSpacing(dp(c,6),1);
     list.addView(alphabet,MATCH_PARENT,WRAP_CONTENT);
-    for(String tip:new String[]{VoiceGuide.SPELL,VoiceGuide.LIMITS,VoiceGuide.CHOICES,VoiceGuide.SKIP,VoiceGuide.UNDO}){
+    for(String tip:new String[]{VoiceGuide.SPELL,VoiceGuide.NATURAL,VoiceGuide.LIMITS,VoiceGuide.CHOICES,VoiceGuide.SKIP,VoiceGuide.UNDO}){
       space(list,10);
       list.addView(label(c,tip,14,MUTED,false),MATCH_PARENT,WRAP_CONTENT);
     }

@@ -135,6 +135,40 @@ final class VoiceEditorCheck {
   }
   private void enabled(Bundle out)throws Exception{
     guideChecks(out);
+    String raw="La toux est grâce.",correct="La toux est grasse.";
+    VoiceLearning.reset(k);
+    int flags=k.info.imeOptions;
+    try{
+      Method commit=Typing.class.getDeclaredMethod("commit",android.view.inputmethod.InputConnection.class,String.class);
+      commit.setAccessible(true);
+      for(int i=0;i<3;i++){
+        single(raw,raw);
+        int pos=PREFIX.length()+raw.indexOf("grâce");
+        k.editor.setSelection(pos,pos+5);
+        k.onUpdateSelection(0,0,pos,pos+5,-1,-1);
+        commit.invoke(field("typing").get(k),k.editor,"grasse");
+        expect(correct,"Correction manuelle après dictée");
+        k.onWindowHidden();
+      }
+      begin();append(raw);
+      check(preview().contains("grasse"),"Aperçu de la correction apprise");
+      finish();expect(correct,"Insertion de la correction apprise");
+      single("Il va mieux grâce à elle.","Il va mieux grâce à elle.");
+      k.info.imeOptions|=android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+      single(raw,raw);
+      out.putString("voice_profile_editor","PASS");
+    }finally{
+      k.info.imeOptions=flags;
+      VoiceLearning.reset(k);
+    }
+    single("Rendez-vous lundi, euh non mardi.","Rendez-vous mardi.");
+    beginGuide();append("Douleur à droite, pardon à gauche.");finish();
+    check(reviewing(),"Confirmation du changement de côté");
+    expect("","Aucune insertion avant validation");
+    k.chooseVoiceEdit(1);
+    check(button("primary").performClick(),"Confirmer le changement de côté");
+    expect("Douleur à gauche.","Changement de côté explicite");
+    out.putString("natural_editor","PASS");
     beginGuide();append("Épelle Alpha Charlie Foxtrot Alpha.");
     check(preview().equals("ACFA."),"Aperçu de l’épellation");
     k.capture(test,"spelling");

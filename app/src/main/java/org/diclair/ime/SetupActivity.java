@@ -81,12 +81,26 @@ public final class SetupActivity extends Activity {
     space(root,6);
     root.addView(label(this,"Retrouve les phrases à dire pour corriger, annuler ou terminer. Pendant la dictée, touche « Commandes ».",14,MUTED,false));
     space(root, 18);
+    Button calibration=btn(this,"Ma voix",false,v->startActivity(new Intent(this,VoiceCalibrationActivity.class)));
+    calibration.setMinHeight(dp(this,52));
+    root.addView(calibration,MATCH_PARENT,WRAP_CONTENT);
+    space(root,6);
+    root.addView(label(this,"Lis 16 phrases pour personnaliser la dictée, puis 16 autres pour mesurer la précision. Aucun audio conservé.",14,MUTED,false));
+    space(root,18);
     LinearLayout controls=col(this);controls.setBackground(bg(this,WHITE,22));pad(controls,16,12);
     controls.addView(label(this,"Clavier AZERTY",18,INK,true));
     controls.addView(label(this,"Chiffres visibles  ·  Accents et symboles en 200 ms",13,MUTED,false));
     controls.addView(label(this,"Glisse sur la barre d’espace pour déplacer le curseur. Gauche et droite avancent par caractère, haut et bas par ligne dans les champs multilignes. Un appui long immobile ouvre le choix du clavier.",13,MUTED,false));
     controls.addView(label(this,"Maintiens Maj (⇧) et glisse sur Espace avec un deuxième doigt pour sélectionner du texte. Relâche les deux doigts pour copier, couper, supprimer, changer la casse ou remplacer par dictée. Les flèches affinent la sélection. Touche ABC pour retrouver les lettres du clavier.",13,MUTED,false));
     option(controls,"Dicter dès l’ouverture","auto",false);
+    option(controls,"Adapter les zones de frappe","touchAdapt",true);
+    controls.addView(label(this,"Les touches restent en place. Le clavier s’ajuste aux petits décalages réguliers de ton doigt.",13,MUTED,false));
+    controls.addView(btn(this,"Réinitialiser les zones de frappe",false,v->
+      new AlertDialog.Builder(this).setTitle("Réinitialiser les zones de frappe ?")
+        .setMessage("Tes mots appris et tes tracés seront conservés.")
+        .setNegativeButton("Annuler",null).setPositiveButton("Réinitialiser",(d,w)->{
+          TouchStore.reset(this);Toast.makeText(this,"Zones réinitialisées",Toast.LENGTH_SHORT).show();
+        }).show()),MATCH_PARENT,WRAP_CONTENT);
     option(controls,"Majuscules automatiques","autoCaps",true);
     controls.addView(label(this,"Au début des phrases, en frappe et en glissement. La dictée et les textes collés restent inchangés.",13,MUTED,false));
     option(controls,"Espacement français","frenchSpacing",true);

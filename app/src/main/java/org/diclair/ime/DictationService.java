@@ -845,7 +845,7 @@ public class DictationService extends InputMethodService {
   private VoiceEdits.Result transcript(String text){
     spelling=DictationHelpActivity.spelling(this)?VoiceSpelling.parse(text):null;
     String spoken=spelling==null?text:spelling.text;
-    return DictationHelpActivity.edits(this)?VoiceEdits.parse(spoken,editChoices):null;
+    return DictationHelpActivity.edits(this)?VoiceEdits.parse(spoken,editChoices,DictationHelpActivity.natural(this)):null;
   }
 
   private void answerButton(String label,int answer){
@@ -861,12 +861,19 @@ public class DictationService extends InputMethodService {
   void chooseVoiceEdit(int answer){
     if(preview==null||!preview.pending||phase!=Phase.RECORD&&phase!=Phase.PAUSED&&phase!=Phase.REVIEW||
         !sameEditor(target,generation))return;
-    editChoices.clear();editChoices.addAll(preview.resolved);editChoices.add(answer);
+    editChoices.clear();editChoices.addAll(preview.answers(answer));
     preview=transcript(observation.toString());
     showTail();
   }
+  private String personalized(String raw,VoiceEdits.Result result){
+    if(typing==null||spelling!=null&&(spelling.uncertain||spelling.count>0)||
+        result!=null&&(result.pending||result.applied>0||!result.resolved.isEmpty()))return raw;
+    return typing.adaptDictation(raw);
+  }
   private void showTail() {
     String visible=preview!=null?preview.text:spelling!=null?spelling.text:observation.toString();
+    String initial=visible;
+    visible=personalized(visible,preview);
     int n = visible.length();
     boolean pending=preview!=null&&preview.pending;
     boolean waiting=phase==Phase.WAIT||phase==Phase.PAUSING;
@@ -878,7 +885,7 @@ public class DictationService extends InputMethodService {
     alternatives.setVisibility(choose?View.VISIBLE:View.GONE);
     if(choose){
       for(int i=0;i<preview.options.size();i++)answerButton(preview.options.get(i),i+1);
-      answerButton("Ignorer l’ordre",0);
+      answerButton(preview.naturalPending?"Garder l’original":"Ignorer l’ordre",0);
       answerButton("Garder les paroles",-2);
       choicesBar.scrollTo(0,0);
     }
@@ -889,7 +896,7 @@ public class DictationService extends InputMethodService {
     }
     if(!waiting){
       if(pending){
-        detail.setText(preview.notice+(choose&&!preview.options.isEmpty()&&phase==Phase.RECORD?"  Dis « la première » ou « la deuxième ».":""));
+        detail.setText(preview.notice+(choose&&!preview.naturalPending&&!preview.options.isEmpty()&&phase==Phase.RECORD?"  Dis « la première » ou « la deuxième ».":""));
         detail.setTextColor(INK);
       }else if(spelling!=null&&spelling.uncertain){
         detail.setText("Épellation incertaine · Vérifie les mots conservés.");
@@ -897,6 +904,8 @@ public class DictationService extends InputMethodService {
       }else if(phase==Phase.PAUSED){
         detail.setText("Micro coupé · Reprends ou termine la dictée.");
         detail.setTextColor(JADE);
+      }else if(!initial.equals(visible)){
+        detail.setText("Correction apprise · Vérifie le brouillon.");detail.setTextColor(JADE);
       }else if(preview!=null&&!preview.notice.isEmpty()){
         detail.setText(preview.notice);detail.setTextColor(JADE);
       }else if(spelling!=null&&spelling.count>0){
@@ -954,6 +963,7 @@ public class DictationService extends InputMethodService {
         discard();reset();detail.setText("Brouillon vide. Aucun texte inséré.");return;
       }
     }
+    text=personalized(text,result);
     EditHistory.Selection chosen=replacement;
     CharSequence before = chosen==null ? connection.getTextBeforeCursor(1, 0) : "";
     String inserted=typing.rules().dictation(DictationHelpActivity.insertion(this, before, text),

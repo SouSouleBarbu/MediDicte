@@ -13,16 +13,27 @@ final class VoiceEdits {
   }
   static final class Result {
     final String text,notice;
-    final boolean pending,finish;
+    final boolean pending,finish,naturalPending;
     final int applied;
     final List<String> options;
     final List<Change> changes;
     final List<Integer> resolved;
+    private final List<Integer> anchored;
+    private final int anchorStart,anchorEnd;
     private Result(VoiceEdits e,boolean pending){
       this.pending=pending;
+      naturalPending=pending&&e.naturalPending;
       text=e.draft.toString().trim();notice=e.notice;
       applied=e.applied;finish=e.finish;
       options=e.options;changes=e.changes;resolved=e.resolved;
+      anchored=e.anchored;anchorStart=e.anchorStart;anchorEnd=e.anchorEnd;
+    }
+    // Keep the command and operand boundaries with every response. Appending
+    // speech can invalidate a previously complete number at a segment boundary.
+    List<Integer> answers(int answer){
+      List<Integer> copy=new ArrayList<>(anchored);
+      copy.add(anchorStart);copy.add(anchorEnd);copy.add(answer);
+      return copy;
     }
   }
   private static final class Undo {
@@ -41,6 +52,7 @@ final class VoiceEdits {
   private static final Pattern COMMAND=regex("(?<!"+EDGE+")(je\\s+corrige|remplacez?|supprimez?\\s+la\\s+derni[èe]re\\s+phrase|"
       +"annulez?\\s+(?:la\\s+(?:derni[èe]re\\s+)?(?:correction|suppression|modification)|le\\s+(?:dernier\\s+)?remplacement)|"
       +"clavier[, ]+termine\\s+la\\s+dict[ée]e)(?!"+EDGE+")");
+  private static final Pattern WITH_REPAIRS=regex(COMMAND.pattern()+"|(?<!"+EDGE+")(?:"+NaturalRevision.MARKER+")(?!"+EDGE+")");
   private static final Pattern LAST=regex("("+WORD+")[\\s\\p{Zs}.,;:!?…]*$");
   private static final Pattern NEW=regex(BREAK+"("+WORD+")(?!"+EDGE+")");
   private static final Pattern OLD=regex(BREAK+"("+WORD+"(?:"+SEP+WORD+"){0,5}?)[\\s\\p{Zs}.,:;]+par\\b");
@@ -51,18 +63,39 @@ final class VoiceEdits {
   private static final Pattern OBJECT=regex("(?:la|le|les|une?|des|du|mon|ma|mes|son|sa|ses|ce|ces|cette|votre|vos|notre|nos|leur|leurs|toutes?|toujours|souvent|chaque|pas|moi|aussi|bien|en|sur|dans|avec|de)");
   private static final Pattern ABBREV=regex("(?:^|\\s)(?:dr|pr|mme|m|mlle|p|ex|env|cf|av|bd|tél|ord|antéc)\\.$");
   private final String raw;
+  private final boolean natural;
   private final List<Integer> decisions;
   private final List<Integer> resolved=new ArrayList<>();
+  private static final int ANCHORED=Integer.MIN_VALUE;
+  private final List<Integer> anchored=new ArrayList<>(Collections.singletonList(ANCHORED));
+  private int anchorStart,anchorEnd;
   private final List<Change> changes=new ArrayList<>();
   private final List<String> options=new ArrayList<>();
   private final Deque<Undo> history=new ArrayDeque<>();
   private final StringBuilder draft=new StringBuilder();
   private int applied;
   private String notice="";
-  private boolean finish;
-  private VoiceEdits(String raw,List<Integer> choices){this.raw=raw;decisions=choices;}
+  private boolean finish,naturalPending;
+  private VoiceEdits(String raw,List<Integer> choices,boolean natural){
+    this.raw=raw;decisions=choices;this.natural=natural;
+  }
   static Result parse(String raw,List<Integer> choices){
-    return new VoiceEdits(raw,choices).run();
+    return parse(raw,choices,false);
+  }
+  static Result parse(String raw,List<Integer> choices,boolean natural){
+    return new VoiceEdits(raw,choices,natural).run();
+  }
+  private int answerAt(int start,int end){
+    anchorStart=start;anchorEnd=end;
+    int i=resolved.size();
+    if(decisions.isEmpty()||decisions.get(0)!=ANCHORED)
+      return i<decisions.size()?decisions.get(i):-1;
+    int p=1+3*i;
+    return p+2<decisions.size()&&decisions.get(p)==start&&decisions.get(p+1)==end?decisions.get(p+2):-1;
+  }
+  private void record(int pick){
+    resolved.add(pick);
+    anchored.add(anchorStart);anchored.add(anchorEnd);anchored.add(pick);
   }
   private static boolean punct(char c){return ",:;.!?…".indexOf(c)>=0;}
   private static boolean blank(char c){return Character.isWhitespace(c)||Character.isSpaceChar(c);}
@@ -160,11 +193,62 @@ final class VoiceEdits {
   // more answer also handles subsequent dictation received while the user chose.
   private Result run(){
     int last=0,scan=0;
-    Matcher cmd=COMMAND.matcher(raw);
+    Pattern orders=natural?WITH_REPAIRS:COMMAND;
+    Matcher cmd=orders.matcher(raw);
+    int quotedUntil=0;
+    char quote=0;
     while(scan<raw.length()&&cmd.find(scan)){
       int start=cmd.start(),stop=cmd.end(),p=previous(start);
       scan=stop;
       String command=cmd.group().toLowerCase(Locale.FRANCE);
+      if(natural&&!COMMAND.matcher(command).matches()){
+        while(quotedUntil<start){
+          char c=raw.charAt(quotedUntil++);
+          if(c==quote)quote=0;
+          else if(quote==0){
+            if(c=='«')quote='»';
+            else if(c=='“')quote='”';
+            else if(c=='"')quote='"';
+            else if(c=='‘')quote='’';
+          }
+        }
+        if(quote!=0)continue;
+        int originalLength=draft.length();
+        append(last,start);
+        NaturalRevision revision=NaturalRevision.find(draft,raw,start,stop);
+        if(revision==null){draft.setLength(originalLength);continue;}
+        String old=draft.substring(revision.from,revision.to);
+        String replacement=cased(old,revision.value);
+        if(revision.confirm){
+          // A spoken number, occurrence or other token must never authorize this choice.
+          int pick=answerAt(start,revision.end);
+          if(pick!=1&&pick!=0&&pick!=-2){
+            naturalPending=true;
+            notice="Remplacer « "+old+" » par « "+replacement+" » ?";
+            options.add("Utiliser « "+replacement+" »");
+            draft.setLength(revision.to);
+            carryPunctuation(revision.end);
+            return new Result(this,true);
+          }
+          record(pick);
+          if(pick==-2){
+            append(start,revision.end);
+            notice="Paroles conservées";
+            last=scan=revision.end;
+            continue;
+          }
+          if(pick==0){
+            draft.setLength(revision.to);
+            notice="Correction ignorée";
+            last=scan=revision.end;
+            continue;
+          }
+        }
+        draft.setLength(revision.to);
+        edit(revision.from,revision.to,replacement,"natural");
+        last=scan=revision.end;
+        continue;
+      }
       boolean correct=command.startsWith("je"),replace=command.startsWith("remplace"),
           delete=command.startsWith("supprime"),cancel=command.startsWith("annule"),
           terminate=command.startsWith("clavier");
@@ -187,7 +271,7 @@ final class VoiceEdits {
         if(replace){
           for(int i=1;i<6;i++){
             Matcher part=MORE.matcher(raw).region(stop,raw.length());
-            if(!part.lookingAt()||COMMAND.matcher(raw).region(part.start(1),raw.length()).lookingAt())break;
+            if(!part.lookingAt()||orders.matcher(raw).region(part.start(1),raw.length()).lookingAt())break;
             if(part.group(1).equalsIgnoreCase("par"))break;
             stop=part.end();value=raw.substring(next.start(1),stop);
           }
@@ -217,7 +301,7 @@ final class VoiceEdits {
         else problem="Quel « "+source+" » remplacer par « "+value+" » ?";
       }
       if(!problem.isEmpty()){
-        int pick=resolved.size()<decisions.size()?decisions.get(resolved.size()):-1;
+        int pick=answerAt(start,stop);
         Matcher choice=CHOOSE.matcher(raw).region(stop,raw.length());
         if(choice.lookingAt()){
           if(pick==-1&&(choice.group(1)==null||!hits.isEmpty()))pick=spoken(choice.group(1),hits.size());
@@ -229,7 +313,7 @@ final class VoiceEdits {
           for(int i=0;i<Math.min(20,hits.size());i++)options.add((i+1)+" · "+snippet(hits.get(i)));
           return new Result(this,true);
         }
-        resolved.add(pick);
+        record(pick);
         if(pick==-2){
           draft.append(draft.length()==0?"":" ").append(raw,start,throughMark(stop));
           notice="Paroles conservées";

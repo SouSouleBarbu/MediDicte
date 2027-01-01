@@ -94,6 +94,7 @@ final class Typing implements Azerty.Host {
   private final CorrectionBook changes;
   private PersonalMemory.Sample learning;
   private String[] learnable;
+  private TouchStore.Gesture touchGesture;
   private Runnable learnLater;
   private void discardChoice(){
     if(learnLater!=null)Models.MAIN.removeCallbacks(learnLater);
@@ -145,7 +146,7 @@ final class Typing implements Azerty.Host {
     service=context;board=new Azerty(context,this);
     store=log;PersonalMemory.prepare(store.options);
     changes=new CorrectionBook((id,voice,original,after,status)->{
-      if(!store.options.getBoolean("on",false)||confidential(original)||confidential(after))return;
+      if(id.startsWith("~")||!store.options.getBoolean("on",false)||confidential(original)||confidential(after))return;
       if(voice&&(!store.options.getBoolean("voice",false)||after.equals(original)))return;
       store.record(id,voice?"voice_edit":"gesture_outcome",o->{
         o.put("status",status);
@@ -161,6 +162,15 @@ final class Typing implements Azerty.Host {
     return !board.layout.literal()&&field!=null&&!EditorMode.detect(field).literal()&&store.options.getBoolean("on",false)&&
         CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady();
   }
+  String adaptDictation(String raw){
+    return voiceLearningAllowed()?VoiceLearning.adapt(service,raw,this::confidential):raw;
+  }
+  boolean voiceLearningAllowed(){
+    EditorInfo field=service.getCurrentInputEditorInfo();
+    return field!=null&&!localDemo(field)&&!service.pastedInField&&allowNames()&&!board.layout.literal()&&
+        CorrectionBook.allowed(field.inputType,field.imeOptions)&&service.deviceReady()&&VoiceLearning.enabled(service);
+  }
+  private boolean observing(){return tracking()||changes.watching();}
   private EditHistory.Selection drag;
   private EditHistory.Selection pendingPanel;
   void forget(){
@@ -182,12 +192,13 @@ final class Typing implements Azerty.Host {
       spoken=SwipeContext.spoken(inserted);
       Models.MAIN.postDelayed(forgetVoice,300000);
     }
-    if(!tracking()||at<0)return;
+    if(at<0){changes.invalidate();return;}
+    boolean learn=voiceLearningAllowed(),log=tracking()&&store.options.getBoolean("voice",false);
     changes.edit(at,oldEnd,inserted,"dictation");
-    if(store.options.getBoolean("voice",false)){
-      String id=Journal.uid();
-      store.record(id,"voice_insert",o->o.put("status","inserted"));
-      changes.voice(id,at,inserted);
+    if(log||learn){
+      String id=log?Journal.uid():"~"+Journal.uid();
+      if(log)store.record(id,"voice_insert",o->o.put("status","inserted"));
+      changes.voice(id,at,inserted,learn?VoiceLearning.watch(service,inserted,this::confidential):null);
     }
     queue();
   }
@@ -232,7 +243,7 @@ final class Typing implements Azerty.Host {
     Models.MAIN.removeCallbacks(suggestLater);
     Models.MAIN.removeCallbacks(predictLater);
     predicting=false;nextContext="";nextOwner=null;accent=null;spelling=null;
-    learning=null;learnable=null;
+    learning=null;learnable=null;touchGesture=null;
     choiceRevision=-1;waiting=0;following.clear();typed=typedLeft=typedRight="";gapLeft=gapRight=null;gapOwner=null;
     ticket++;lastId=applied=prefix=suffix="";expected=-1;owner=null;board.setChoices(new String[0],false);
   }
@@ -325,7 +336,7 @@ final class Typing implements Azerty.Host {
     try{
       if(!edits.correctWord(ic,w,choice)||ic!=service.typingConnection())return false;
       if(confidential(w.raw)||confidential(choice)){service.pastedInField=true;changes.invalidate();}
-      else if(tracking()){
+      else if(observing()){
         changes.edit(w.start,w.end,choice,"suggestion");changes.checkpoint();queue();
         if(canLearn()&&edits.lastChange()!=null){
           RetapVote vote=new RetapVote(w,choice,memoryContext(w),NextPreferences.epoch(store.options));
@@ -433,7 +444,9 @@ final class Typing implements Azerty.Host {
     long revision=ContactNames.revision();
     boolean implicitName=!board.casing.manual()&&nameCase();
     WordRules initial=rules();
-    Glide.run(service,coords,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,contacts,initial,(result,risk,matches,contact,source)->{
+    float[] decoded=coords.clone();
+    TouchStore.Gesture touch=board.adaptSwipe(decoded,calibrated);
+    Glide.run(service,decoded,calibrated,used,snapshot!=null&&snapshot.voiceAvailable,contacts,initial,(result,risk,matches,contact,source)->{
       if(now==waiting)waiting=0;
       if(now!=ticket||service.typingConnection()!=ic||pos!=service.cursor()||
           !left.equals(before(ic))||!right.equals(after(ic))||!TextUtils.isEmpty(ic.getSelectedText(0))){
@@ -481,7 +494,7 @@ final class Typing implements Azerty.Host {
         board.setChoices(displayed,risk||personal);
         if(mark!=null&&allowNames()&&safeChoices(result))edits.rememberChoices(ic,result[0],result);
         if(eligible&&safeChoices(result)){
-          learning=sample;
+          learning=sample;touchGesture=touch;
           learnable=displayed==result?result.clone():Arrays.copyOf(result,2);
         }
         rememberGap(ic,left+insertion,right);
@@ -491,6 +504,9 @@ final class Typing implements Azerty.Host {
           if(confidential(result[0]))service.pastedInField=true;
           else changes.gesture(id,pos<0?-1:pos+pad.length(),result[0]);
           queue();
+        }else if(changes.watching()){
+          if(confidential(result[0]))changes.invalidate();
+          else changes.edit(pos,pos,insertion,"glide");
         }
       }else answer(id,success?"unknown":"rejected",result,risk,snapshot,matches);
       if(now==ticket&&service.typingConnection()==ic)flushFollowing();
@@ -504,8 +520,12 @@ final class Typing implements Azerty.Host {
     if(expected>=0&&position!=expected)return false;
     String value=word.isEmpty()?"":(FrenchSpacing.padded(applied)?applied.substring(0,1):"")+word;
     String newLeft=prefix+value,newRight=suffix;
+    TouchStore.Gesture touch=touchGesture;
     if(value.equals(applied)){
-      if(tracking())changes.confirm(lastId);clear();
+      if(tracking())changes.confirm(lastId);
+      if(touch!=null&&learnable!=null&&canLearn()&&safeChoices(learnable)&&Arrays.asList(learnable).contains(word))
+        board.confirmSwipe(touch,word);
+      clear();
       afterChoice(ic,newLeft,newRight);return true;
     }
     String prior=applied;
@@ -518,14 +538,17 @@ final class Typing implements Azerty.Host {
       if(!ic.deleteSurroundingText(prior.length(),0))return false;
       if(!value.isEmpty()&&!ic.commitText(value,1)){ic.commitText(prior,1);return false;}
       if(confidential(word)){service.pastedInField=true;changes.invalidate();}
-      else if(tracking()){
+      else if(observing()){
         changes.edit(position-prior.length(),position,value,"suggestion");
         changes.checkpoint();queue();
         if(example!=null&&choices!=null&&!word.isEmpty()&&canLearn()&&safeChoices(choices)
             &&ic==service.typingConnection()&&before(ic).endsWith(value)&&after(ic).equals(newRight)){
           // A quick undo or backspace retracts a mistaken tap. Never train from silence.
           discardChoice();
-          learnLater=()->{learnLater=null;example.choose(store.options,choices,word);};
+          learnLater=()->{
+            learnLater=null;example.choose(store.options,choices,word);
+            if(touch!=null&&canLearn()&&Arrays.asList(choices).contains(word))board.confirmSwipe(touch,word);
+          };
           Models.MAIN.postDelayed(learnLater,1500);
         }
       }
@@ -635,7 +658,7 @@ final class Typing implements Azerty.Host {
     if(!before(ic).equals(newLeft.substring(Math.max(0,newLeft.length()-140)))||!after(ic).equals(right)){
       changes.invalidate();return true;
     }
-    if(tracking()){
+    if(observing()){
       changes.edit(at,at,value,"prediction");changes.checkpoint();queue();
     }
     if(preferChoices(context)&&!confidential(word)&&epoch==NextPreferences.epoch(store.options)){
@@ -715,7 +738,7 @@ final class Typing implements Azerty.Host {
     spelling=new Accent(ic,now.substring(Math.max(0,now.length()-140)),right,raw,insert,word.length());
     board.consumeCase();refreshCase();
     if(separator.equals(" "))requestNext();
-    if(tracking()){
+    if(observing()){
       int start=pos-raw.length(),end=start+word.length();
       changes.edit(start,pos,word,agreement?"grammar":"manual");
       if(insert.length()>word.length())changes.edit(end,end,insert.substring(word.length()),"manual");
@@ -781,7 +804,7 @@ final class Typing implements Azerty.Host {
     else if(text.equals(" "))requestNext();
     board.consumeCase();
     if(text.isEmpty()||!Character.isLetterOrDigit(text.charAt(text.length()-1)))refreshCase();
-    if(!tracking())return;
+    if(!observing())return;
     changes.edit(a,b,text,"manual");
     if(!CorrectionBook.piece(text))changes.checkpoint();
     queue();
@@ -808,7 +831,7 @@ final class Typing implements Azerty.Host {
     if(!writeKey(ic,left,prior.shown.length(),prior.plain))return false;
     edits.record(ic,mark);
     resetWord();typedTail=prior.plain;
-    if(tracking()){
+    if(observing()){
       int start=pos-prior.shown.length(),end=start+prior.replacementLength;
       if(end<pos)changes.edit(end,pos,"","manual");
       changes.edit(start,end,prior.plain,"manual");queue();
@@ -928,7 +951,7 @@ final class Typing implements Azerty.Host {
       if(!ic.deleteSurroundingText(prior.length(),0))return false;
       if(!ic.commitText(word,1)){ic.commitText(prior,1);return false;}
       if(confidential(word)){service.pastedInField=true;changes.invalidate();}
-      else if(tracking()){
+      else if(observing()){
         changes.edit(position-prior.length(),position,word,"suggestion");changes.checkpoint();queue();
       }
       afterChoice(ic,before(ic),after(ic));
@@ -1150,7 +1173,7 @@ final class Typing implements Azerty.Host {
         if(unaccent(ic,priorAccent)){resetWord();return;}
         if(!TextUtils.isEmpty(ic.getSelectedText(0))){commit(ic,"");return;}
         int pos=service.cursor();
-        boolean track=tracking();
+        boolean track=observing();
         CharSequence prev=track?ic.getTextBeforeCursor(2,0):null;
         EditHistory.Mark mark=edits.before(ic,pos,pos);
         if(!ic.deleteSurroundingTextInCodePoints(1,0)){

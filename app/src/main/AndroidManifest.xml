@@ -8,6 +8,7 @@
         android:theme="@style/AppTheme" android:allowBackup="false"
         android:fullBackupContent="false" android:usesCleartextTraffic="false"
         android:largeHeap="true">
+        <activity android:name=".VoiceCalibrationActivity" android:exported="false"/>
         <activity android:name=".DictationHelpActivity" android:exported="false"/>
         <activity android:name=".WordsActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".RulesActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateHidden"/>

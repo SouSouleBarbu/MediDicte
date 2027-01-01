@@ -23,11 +23,14 @@ final class Azerty extends View {
   }
   static final int HOLD_MS=200;
   static final int DELETE_HOLD_MS=400;
+  private static final float WIDE_EDGE=77;
   private static final float CHOICE_LEFT=120,CHOICE_RIGHT=936;
   static final String[] ABC={"azertyuiop","qsdfghjklm","wxcvbn'"};
   static final String[] ALT={"%\\|=[]<>{}","@#€_&-+()/","*\"':;!?"};
   final Host host;
   final SharedPreferences prefs;
+  private final TouchStore touch;
+  private boolean adaptField;
   final int paper,key,ink,muted,extra,accent,deep,line,glow;
   final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   final Paint letters=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -69,6 +72,7 @@ final class Azerty extends View {
   }
   Azerty(Context c,Host h) {
     super(c);host=h;prefs=c.getSharedPreferences("azerty",0);
+    touch=new TouchStore(c);
     pasteSlop=ViewConfiguration.get(c).getScaledTouchSlop();
     boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
     paper=dark?0xff11212b:0xffe1edf4;key=dark?0xff293e4a:Color.WHITE;
@@ -82,7 +86,7 @@ final class Azerty extends View {
     Glide.prepare(c,()->{if(isAttachedToWindow())invalidate();});
   }
   void start(EditorInfo f,boolean restricted){
-    cancelTouch();
+    cancelTouch();touch.flush();
     layout=f==null?EditorMode.TEXT:EditorMode.detect(f);
     multiline=layout==EditorMode.TEXT&&f!=null&&(f.inputType&InputType.TYPE_TEXT_FLAG_MULTI_LINE)!=0;
     textCode=layout==EditorMode.OTP&&(f.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT;
@@ -90,6 +94,7 @@ final class Azerty extends View {
     signedNumber=layout==EditorMode.NUMBER&&layout.signed(f);
     decimalNumber=layout==EditorMode.NUMBER&&layout.decimal(f);
     privateMode=restricted||layout!=EditorMode.TEXT;
+    adaptField=!privateMode&&TouchStore.allowed(f);
     learning=!privateMode&&f!=null&&CorrectionBook.allowed(f.inputType,f.imeOptions)&&Journal.prefs(getContext()).getBoolean("on",false);
     mode=0;casing.reset();shift=0;
     setContentDescription(switch(layout){
@@ -209,7 +214,7 @@ final class Azerty extends View {
   void build(){
     keys.clear();
     float inset=sx>0?Math.min(24,Math.round(3*getResources().getDisplayMetrics().density)/sx):0;
-    edge=prefs.getBoolean("wide",false)?77:5+inset; pitch=(1080-2*edge)/10;
+    edge=prefs.getBoolean("wide",false)?WIDE_EDGE:5+inset; pitch=(1080-2*edge)/10;
     if(layout!=EditorMode.TEXT)shortcuts();
     if(showingPad()){keypad();invalidate();return;}
     if(mode==0){
@@ -405,7 +410,35 @@ final class Azerty extends View {
     for(Key k:keys)if(x>=k.rect.left-7&&x<=k.rect.right+7&&y>=k.rect.top-12&&y<=k.rect.bottom+12)return k;
     return null;
   }
-  boolean letter(){return !privateMode&&pressed!=null&&mode==0&&pressed.title.length()==1&&Character.isLetter(pressed.title.charAt(0));}
+  private boolean adapting(){
+    if(!adaptField||privateMode||layout!=EditorMode.TEXT||mode!=0||!prefs.getBoolean("touchAdapt",true))return false;
+    if(getContext() instanceof DictationService service&&(!service.deviceReady()||service.pastedInField))return false;
+    touch.select(getContext(),edge==WIDE_EDGE);
+    return true;
+  }
+  // Decide only on key-up. Long presses, swipe samples and the drawn keys stay untouched.
+  Key tapTarget(Key original,float x,float y,boolean stableTap){
+    if(!isLetter(original)||!adapting())return original;
+    float column=(x-edge)/pitch,dx=touch.offsetX(column),dy=touch.offsetY(column);
+    if(dx!=0||dy!=0){
+      Key candidate=hit(x-dx*pitch,y-dy*152.5f);
+      if(candidate!=original&&isLetter(candidate))return candidate; // Never train on a predicted correction.
+    }
+    if(stableTap)touch.tap(column<5,(x-original.rect.centerX())/pitch,(y-original.rect.centerY())/152.5f);
+    return original;
+  }
+  private String tapTitle(float x,float y){
+    boolean stable=Math.abs(x-downX)<.18f*pitch&&Math.abs(y-downY)<.18f*152.5f;
+    return tapTarget(pressed,downX,downY,stable).title;
+  }
+  TouchStore.Gesture adaptSwipe(float[] coords,boolean calibrated){
+    return adapting()?touch.adapt(coords,Glide.profile(calibrated)):null;
+  }
+  void confirmSwipe(TouchStore.Gesture gesture,String word){
+    if(gesture!=null&&adapting())touch.confirm(gesture,word);
+  }
+  private static boolean isLetter(Key k){return k!=null&&k.title.length()==1&&Character.isLetter(k.title.charAt(0));}
+  boolean letter(){return !privateMode&&mode==0&&isLetter(pressed);}
   void feedback(){performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);}
   final Runnable holding=this::hold;
   void hold(){
@@ -518,7 +551,7 @@ final class Azerty extends View {
       else if(tap)host.action("del");
     }
   }
-  @Override protected void onDetachedFromWindow(){cancelTouch();removeCallbacks(clear);super.onDetachedFromWindow();}
+  @Override protected void onDetachedFromWindow(){cancelTouch();touch.flush();removeCallbacks(clear);super.onDetachedFromWindow();}
   void point(float x,float y,long t){
     if(count+3>points.length)return;
     if(count==0)path.moveTo(x,y);else path.lineTo(x,y);
@@ -662,7 +695,7 @@ final class Azerty extends View {
       removeCallbacks(holding);
       if(held){if(!popup.isEmpty())host.action(part(popup,popupIndex));}
       else if(dragging&&count>=9){feedback();host.glide(Arrays.copyOf(points,count),shift);}
-      else if(!sliding&&(pressed.rect.top>0||y<135)){feedback();tap(pressed.title);}
+      else if(!sliding&&(pressed.rect.top>0||y<135)){feedback();tap(tapTitle(x,y));}
       cancelTouch();
     }
     invalidate();return true;

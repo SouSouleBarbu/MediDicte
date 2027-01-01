@@ -15,6 +15,7 @@ public final class LocalCheck extends Instrumentation {
   private boolean contexts, speechOnly, ruleForm, selectionOnly;
   private boolean retapOnly,touchOnly;
   private boolean voiceEditOnly;
+  private boolean adaptationOnly,syntheticOnly;
   private boolean pauseSpellOnly;
   private boolean spellingOnly;
   private boolean voiceStepsOnly;
@@ -29,6 +30,8 @@ public final class LocalCheck extends Instrumentation {
     retapOnly=b!=null&&"1".equals(b.getString("retapOnly"));
     touchOnly=b!=null&&"1".equals(b.getString("touchOnly"));
     voiceEditOnly=b!=null&&"1".equals(b.getString("voiceEditOnly"));
+    adaptationOnly=b!=null&&"1".equals(b.getString("adaptationOnly"));
+    syntheticOnly=b!=null&&"1".equals(b.getString("syntheticOnly"));
     pauseSpellOnly=b!=null&&"1".equals(b.getString("pauseSpellOnly"));
     spellingOnly=b!=null&&"1".equals(b.getString("spellingOnly"));
     voiceStepsOnly=b!=null&&"1".equals(b.getString("voiceStepsOnly"));
@@ -122,6 +125,18 @@ public final class LocalCheck extends Instrumentation {
         out.putString("result","PASS");
         finish(Activity.RESULT_OK,out);return;
       }
+      if(syntheticOnly){
+        try(Engine e=new Engine(Models.dir(c))){NaturalCheck.audio(this,out,e);CalibrationSpeechCheck.run(this,out,e);}
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
+      if(adaptationOnly){
+        try(Engine e=new Engine(Models.dir(c))){NaturalCheck.audio(this,out,e);CalibrationSpeechCheck.run(this,out,e);}
+        VoiceEditorCheck.run(this,out);
+        adaptation(out);
+        out.putString("result","PASS");
+        finish(Activity.RESULT_OK,out);return;
+      }
       if(pauseSpellOnly){
         try(Engine e=new Engine(Models.dir(c))){VoiceSpellingCheck.run(this,out,e);}
         pauseAndGuide(out);
@@ -203,6 +218,8 @@ public final class LocalCheck extends Instrumentation {
           out.putLong("load_ms", SystemClock.elapsedRealtime() - t);
           WordRulesCheck.speech(this,out,e);
           VoiceEditBenchmark.run(this,out,e);
+          NaturalCheck.audio(this,out,e);
+          CalibrationSpeechCheck.run(this,out,e);
           VoiceSpellingCheck.run(this,out,e);
           t = SystemClock.elapsedRealtime();
           String s = e.transcribe(pcm, pcm.length);
@@ -235,12 +252,19 @@ public final class LocalCheck extends Instrumentation {
       selectionSpeech(out);
       pauseAndGuide(out);
       voiceEdits(out);
+      adaptation(out);
       out.putString("result", "PASS");
       finish(Activity.RESULT_OK, out);
     } catch (Throwable e) {
       out.putString("error", android.util.Log.getStackTraceString(e));
       finish(Activity.RESULT_CANCELED, out);
     }
+  }
+  private void adaptation(Bundle out)throws Exception{
+    NaturalCheck.run(this,out);
+    VoiceLearningCheck.run(this,out);
+    VoiceCalibrationCheck.run(this,out);
+    TouchAdaptCheck.run(this,out);
   }
   private void pauseAndGuide(Bundle out)throws Exception{
     KeyboardCheck.verifyPause(this,VoiceSpellingCheck.read(this,"step1"),VoiceSpellingCheck.read(this,"step2"),out);
