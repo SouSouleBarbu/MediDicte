@@ -86,6 +86,7 @@ final class SwipeModel {
       }
     }
     rescue=new SwipeRescue(new File(folder,"lex.tsv"));
+    FrenchCompounds.prepare();
   }
 
   Result rank(Pool candidates,SwipeContext.Hint hint){return context.apply(candidates,hint);}
@@ -93,7 +94,7 @@ final class SwipeModel {
     if (points.length<6 || points.length>15000 || points.length%3!=0) return EMPTY;
     double[] p=profile.path(points,false);
     String candidates=decoder.predict(p,false);
-    if(candidates==null) return EMPTY;
+    if(candidates==null) return FrenchCompounds.swipe(EMPTY,points);
     SwipeMotion motion=new SwipeMotion(p);
     LinkedHashMap<String,Double> ranks=motion.rank(candidates,aliases);
     List<String> trio=new ArrayList<>(ranks.keySet());
@@ -109,7 +110,7 @@ final class SwipeModel {
     }
     double[] scores=new double[trio.size()];
     for(int i=0;i<scores.length;i++)scores[i]=ranks.get(trio.get(i));
-    return new Pool(trio.toArray(new String[0]),scores,uncertain);
+    return FrenchCompounds.swipe(new Pool(trio.toArray(new String[0]),scores,uncertain),points);
   }
 
   private boolean referenceContains(float[] points,Profile profile,String word){

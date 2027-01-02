@@ -48,6 +48,7 @@ final class RetapCandidates {
 
   static String[] rank(TypoCorrector lex,String left,String raw,String right,String[] recalled,
       String learned,WordRules rules,boolean context,boolean medical){
+    if(raw==null||raw.length()>160)return NONE;
     String key=WordRules.key(raw);
     if(key.isEmpty())return NONE;
     String prior=context&&left!=null?left:"";
@@ -64,6 +65,19 @@ final class RetapCandidates {
     choices.add(learned,1200,false);
     if(recalled!=null)for(int i=0;i<Math.min(3,recalled.length);i++)
       choices.add(recalled[i],860-i*10,false);
+
+    // A retap targets a finished word. Don't promote longer prefix matches
+    // (e.g. "peut-être" when touching "peut") over ordinary corrections.
+    String[] compounds=FrenchCompounds.complete(raw,NONE);
+    if(compounds.length>0){
+      String letters=TypeSuggestions.folded(key).replace("-","");
+      for(int i=0;i<compounds.length;i++){
+        String word=compounds[i];
+        if(letters.equals(TypeSuggestions.folded(WordRules.key(word)).replace("-","")))
+          choices.add(word,1100-i*10,false);
+      }
+    }
+    if(key.indexOf('-')>=0)return choices.best(prior,next);
 
     if(!prior.isEmpty()){
       choices.add(GrammarCorrector.correct(prior,key),935,false);

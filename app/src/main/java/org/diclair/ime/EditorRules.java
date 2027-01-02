@@ -9,7 +9,7 @@ final class EditorRules {
   static String insertion(CharSequence before, String text) {
     if (before == null || before.length() == 0) return text;
     char c = before.charAt(before.length() - 1);
-    if (Character.isWhitespace(c) || Character.isSpaceChar(c) || "([«’'-/".indexOf(c) >= 0)
+    if (Character.isWhitespace(c) || Character.isSpaceChar(c) || "([«’'-‐‑/".indexOf(c) >= 0)
       return text;
     return " " + text;
   }

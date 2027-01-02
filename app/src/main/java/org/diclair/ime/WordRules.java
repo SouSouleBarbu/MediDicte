@@ -40,7 +40,7 @@ final class WordRules {
     String value=Normalizer.normalize(s.trim(),Normalizer.Form.NFC);
     return value.length()<=60&&WORD.matcher(value).matches()?value:"";
   }
-  static String key(String s){return clean(s).toLowerCase(Locale.FRANCE).replace('’','\'');}
+  static String key(String s){return clean(s==null?null:s.replace('‐','-').replace('‑','-')).toLowerCase(Locale.FRANCE).replace('’','\'');}
   static WordRules get(Context c){
     WordRules rules=active;
     if(rules!=null)return rules;

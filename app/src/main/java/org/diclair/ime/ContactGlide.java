@@ -52,7 +52,7 @@ final class ContactGlide {
       case 'ú','ù','û','ü'->'u';case 'ý','ÿ'->'y';default->0;
     };
   }
-  private static String fold(String name){
+  static String fold(String name){
     if(name==null||name.isEmpty()||name.length()>48)return "";
     StringBuilder s=new StringBuilder(name.length());
     for(int i=0;i<name.length();i++){
@@ -101,7 +101,10 @@ final class ContactGlide {
       return length>=1.8&&length<200;
     }
     boolean near(int key,int i){
-      return key>=0&&key<26&&distance2(x[i],y[i],X[key],Y[key])<=.42;
+      return near(key,i,.42);
+    }
+    boolean near(int key,int i,double limit){
+      return key>=0&&key<26&&distance2(x[i],y[i],X[key],Y[key])<=limit;
     }
   }
 
@@ -110,9 +113,12 @@ final class ContactGlide {
     final Shape trace=new Shape(),template=new Shape();
     final double[] px=new double[64],py=new double[64];
     final double[] cost=new double[SAMPLES+1];
-    double score(String key){
-      if(key.length()<3||key.length()>px.length||!trace.near(key.charAt(0)-'a',0)
-          ||!trace.near(key.charAt(key.length()-1)-'a',SAMPLES-1))return Double.POSITIVE_INFINITY;
+    private double[] rx,ry;
+    double score(String key){return score(key,false);}
+    double score(String key,boolean compound){
+      double limit=compound?.90:.42;
+      if(key.length()<3||key.length()>px.length||!trace.near(key.charAt(0)-'a',0,limit)
+          ||!trace.near(key.charAt(key.length()-1)-'a',SAMPLES-1,limit))return Double.POSITIVE_INFINITY;
       int n=0;
       for(int i=0;i<key.length();i++){
         if(i>0&&key.charAt(i)==key.charAt(i-1))continue;
@@ -120,6 +126,27 @@ final class ContactGlide {
       }
       if(n<3)return Double.POSITIVE_INFINITY;
       template.sample(px,py,n);
+      double direct=compare();
+      if(!compound||direct<.001)return direct;
+      // The finger often starts moving inside the first key and cuts corners.
+      // Approximate rounded turns with three samples. Reuse buffers for all candidates.
+      if(rx==null){rx=new double[3*px.length];ry=new double[3*py.length];}
+      return min(direct,min(rounded(n,.05,.11,.033),rounded(n,.10,.20,.062)));
+    }
+    private double rounded(int n,double edge,double cut,double turn){
+      int k=0;
+      rx[k]=(1-edge)*px[0]+edge*px[1];ry[k++]=(1-edge)*py[0]+edge*py[1];
+      for(int i=1;i<n-1;i++){
+        rx[k]=(1-cut)*px[i]+cut*px[i-1];ry[k++]=(1-cut)*py[i]+cut*py[i-1];
+        rx[k]=(1-2*turn)*px[i]+turn*(px[i-1]+px[i+1]);
+        ry[k++]=(1-2*turn)*py[i]+turn*(py[i-1]+py[i+1]);
+        rx[k]=(1-cut)*px[i]+cut*px[i+1];ry[k++]=(1-cut)*py[i]+cut*py[i+1];
+      }
+      rx[k]=(1-edge)*px[n-1]+edge*px[n-2];ry[k++]=(1-edge)*py[n-1]+edge*py[n-2];
+      template.sample(rx,ry,k);
+      return compare();
+    }
+    private double compare(){
       double ratio=trace.length/template.length;
       if(ratio<.76||ratio>1.24)return Double.POSITIVE_INFINITY;
       Arrays.fill(cost,Double.POSITIVE_INFINITY);cost[0]=0;
@@ -138,6 +165,34 @@ final class ContactGlide {
       }
       return cost[SAMPLES]/SAMPLES+.3*abs(1-ratio);
     }
+  }
+
+  // The key paths are pre-indexed by endpoints so a gesture visits only nearby buckets.
+  static final class CompoundMatch {
+    final String path;
+    final boolean competing;
+    CompoundMatch(String path,boolean competing){this.path=path;this.competing=competing;}
+  }
+  static CompoundMatch compoundPath(float[] points,List<List<String>> buckets,String[] nativeWords){
+    Match m=new Match();
+    if(!m.trace.fromTrace(points))return null;
+    String winner="";
+    double best=Double.POSITIVE_INFINITY,next=Double.POSITIVE_INFINITY;
+    for(int a=0;a<26;a++)if(m.trace.near(a,0,.90)){
+      for(int b=0;b<26;b++)if(m.trace.near(b,SAMPLES-1,.90)){
+        for(String path:buckets.get(a*26+b)){
+          double cost=m.score(path,true);
+          if(cost<best){next=best;best=cost;winner=path;}
+          else next=min(cost,next);
+        }
+      }
+    }
+    if(best>.070||next-best<.018)return null;
+    for(int i=0;i<nativeWords.length;i++){
+      String key=SwipeMotion.fold(nativeWords[i]);
+      if(!key.equals(winner)&&m.score(key,true)<=best+.018)return new CompoundMatch(winner,true);
+    }
+    return new CompoundMatch(winner,false);
   }
 
   // A personal spelling may be absent from the bundled vocabulary. Consider its

@@ -103,7 +103,16 @@ public final class LocalCheck extends Instrumentation {
       Context c = getTargetContext();
       if(adaptive!=null){
         try {
-          if("emoji".equals(adaptive)) {
+          if("hyphen".equals(adaptive)) {
+            HyphenCheck.run(this,out);
+          } else if("compound".equals(adaptive)) {
+            try{CompoundEditorCheck.run(this,out);}
+            catch(Exception|AssertionError e){
+              String detail=e.getMessage();
+              out.putString("phase",detail!=null&&detail.matches("compound_[a-z0-9_]+")?detail:e.getClass().getSimpleName());
+              throw e;
+            }
+          } else if("emoji".equals(adaptive)) {
             try {EmojiCheck.run(this,out);}
             catch(Exception|AssertionError e){
               Throwable cause=e.getCause()==null?e:e.getCause();

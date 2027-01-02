@@ -47,7 +47,7 @@ final class TypeSuggestions {
   }
 
   private static final Pattern MARKS=Pattern.compile("\\p{M}+");
-  private static String folded(String text){
+  static String folded(String text){
     String lower=text.toLowerCase(Locale.FRENCH);
     for(int i=0;i<lower.length();i++)if(lower.charAt(i)>127){
       lower=lower.replace('’','\'').replace("œ","oe").replace("æ","ae");

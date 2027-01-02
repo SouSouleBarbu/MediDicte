@@ -32,7 +32,7 @@ final class FrenchSpacing {
     if(left.isEmpty())return "";
     char last=left.charAt(left.length()-1);
     if(active&&last=='«')return NBSP;
-    return whitespace(last)||"([«’'-/".indexOf(last)>=0?"":" ";
+    return whitespace(last)||"([«’'-‐‑/".indexOf(last)>=0?"":" ";
   }
   /** No phantom space in the editor. Tell the shift key when the next letter will be separated. */
   static boolean endsSentence(CharSequence left){
